@@ -1656,9 +1656,28 @@
     });
   }
 
-  // RFC-4180 CSV Parser Murni
+  // Deteksi otomatis pemisah CSV (koma ',', titik koma ';' Excel Indonesia, atau tab '\t')
+  function detectCsvDelimiter(firstLine) {
+    let commas = 0, semis = 0, tabs = 0, inQ = false;
+    for (let i = 0; i < firstLine.length; i++) {
+      const ch = firstLine[i];
+      if (ch === '"') inQ = !inQ;
+      else if (!inQ) {
+        if (ch === ',') commas++;
+        else if (ch === ';') semis++;
+        else if (ch === '\t') tabs++;
+      }
+    }
+    if (semis > commas && semis >= tabs) return ';';
+    if (tabs > commas && tabs > semis) return '\t';
+    return ',';
+  }
+
+  // RFC-4180 CSV Parser Murni (Kompatibel Excel Indonesia ';' & Standar ',')
   function parseCsvMatrix(csvText) {
     const text = csvText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const firstLine = (text.split('\n')[0] || '');
+    const sep = detectCsvDelimiter(firstLine);
     const rows = [];
     let row = [];
     let cur = '';
@@ -1671,7 +1690,7 @@
         else { cur += ch; }
       } else {
         if (ch === '"') inQuotes = true;
-        else if (ch === ',') { row.push(cur); cur = ''; }
+        else if (ch === sep) { row.push(cur); cur = ''; }
         else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
         else { cur += ch; }
       }
@@ -1680,30 +1699,75 @@
     return rows.filter(r => r.some(cell => String(cell).trim() !== ''));
   }
 
+  function mapCsvHeaderToCanonical(rawHeader) {
+    const norm = String(rawHeader || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const aliases = {
+      idsoal: 'ID_Soal', kode: 'ID_Soal', kodesoal: 'ID_Soal', no: 'ID_Soal',
+      idjenissoal: 'ID_Jenis_Soal', idjenis: 'ID_Jenis_Soal', jenissoal: 'ID_Jenis_Soal', jenis: 'ID_Jenis_Soal', tipe: 'ID_Jenis_Soal', tipesoal: 'ID_Jenis_Soal',
+      kategorimateri: 'Kategori_Materi', kategori: 'Kategori_Materi', materi: 'Kategori_Materi',
+      pertanyaan: 'Pertanyaan', soal: 'Pertanyaan', naskahsoal: 'Pertanyaan', tekssoal: 'Pertanyaan',
+      lampirandriveurl: 'Lampiran_Drive_URL', lampiran: 'Lampiran_Drive_URL', url: 'Lampiran_Drive_URL',
+      opsia: 'Opsi_A', pilihana: 'Opsi_A', a: 'Opsi_A',
+      opsib: 'Opsi_B', pilihanb: 'Opsi_B', b: 'Opsi_B',
+      opsic: 'Opsi_C', pilihanc: 'Opsi_C', c: 'Opsi_C',
+      opsid: 'Opsi_D', pilihand: 'Opsi_D', d: 'Opsi_D',
+      opsie: 'Opsi_E', pilihane: 'Opsi_E', e: 'Opsi_E',
+      kuncijawaban: 'Kunci_Jawaban', kunci: 'Kunci_Jawaban', jawaban: 'Kunci_Jawaban', jawabanbenar: 'Kunci_Jawaban',
+      panduanrubrik: 'Panduan_Rubrik', rubrik: 'Panduan_Rubrik',
+      bobotnilai: 'Bobot_Nilai', bobot: 'Bobot_Nilai', poin: 'Bobot_Nilai', skor: 'Bobot_Nilai'
+    };
+    return aliases[norm] || String(rawHeader || '').trim();
+  }
+
+  function resolveMasterJenis(rawVal, masterList) {
+    const list = masterList || [];
+    const val = String(rawVal || '').trim();
+    const upper = val.toUpperCase();
+    if (!val) {
+      return list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || null;
+    }
+    // 1. Cocokkan ID_Jenis atau Nama_Jenis_Soal (case-insensitive)
+    let found = list.find(j =>
+      String(j.ID_Jenis || '').trim().toUpperCase() === upper ||
+      String(j.Nama_Jenis_Soal || '').trim().toUpperCase() === upper
+    );
+    if (found) return found;
+    // 2. Cocokkan alias tipe umum (PG / AUTO_PG / Pilihan Ganda vs RUBRIK / KASUS / ESAI)
+    if (/^(PG|AUTO_PG|PILIHAN\s*GANDA|OBJEKTIF|JNS-PG)$/i.test(val)) {
+      return list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || null;
+    }
+    if (/^(RUBRIK|RUBRIK_MANUAL|KASUS|STUDI\s*KASUS|ESAI|ESSAY|JNS-KASUS)$/i.test(val)) {
+      return list.find(j => j.Tipe_Penilaian === 'RUBRIK_MANUAL') || null;
+    }
+    return null;
+  }
+
   function parseAndValidateSoalCsv(csvText) {
     const matrix = parseCsvMatrix(csvText);
     if (matrix.length < 2) {
       toast('File CSV kosong atau tidak memiliki baris data.', 'error');
       return;
     }
-    const headers = matrix[0].map(h => String(h || '').trim());
-    const jenisMap = {};
-    Store.data.masterJenis.forEach(j => { jenisMap[j.ID_Jenis] = j; });
+    const headers = matrix[0].map(mapCsvHeaderToCanonical);
+    const masterList = Store.data.masterJenis || [];
 
     Store.csvPreviewRows = matrix.slice(1).map((cols, idx) => {
       const o = {};
       headers.forEach((h, ci) => { o[h] = String(cols[ci] || '').trim(); });
       o.ID_Soal = o.ID_Soal || `SL-CSV-${Date.now().toString().slice(-4)}-${idx + 1}`;
-      o.ID_Jenis_Soal = o.ID_Jenis_Soal || 'JNS-PG';
       o.Kategori_Materi = o.Kategori_Materi || 'Objek Sengketa KTUN';
       o.Bobot_Nilai = Number(o.Bobot_Nilai) || 20;
+      o.Kunci_Jawaban = String(o.Kunci_Jawaban || '').trim().toUpperCase();
 
-      const jns = jenisMap[o.ID_Jenis_Soal];
+      const jns = resolveMasterJenis(o.ID_Jenis_Soal, masterList);
+      if (jns) o.ID_Jenis_Soal = jns.ID_Jenis;
+      else o.ID_Jenis_Soal = o.ID_Jenis_Soal || ((masterList[0] && masterList[0].ID_Jenis) || 'JNS-PG');
+
       let err = '';
-      if (!jns) err = `ID_Jenis_Soal "${o.ID_Jenis_Soal}" tidak terdaftar`;
-      else if (!o.Pertanyaan) err = 'Pertanyaan kosong';
-      else if (jns.Tipe_Penilaian === 'AUTO_PG' && (!o.Opsi_A || !o.Opsi_B)) err = 'Opsi A/B wajib diisi';
-      else if (jns.Tipe_Penilaian === 'AUTO_PG' && !/^[A-E]$/i.test(o.Kunci_Jawaban || '')) err = 'Opsi Kunci Kosong / Tidak Valid';
+      if (!jns) err = `ID_Jenis_Soal "${o.ID_Jenis_Soal}" tidak terdaftar di Master Jenis Soal`;
+      else if (!o.Pertanyaan) err = 'Kolom Pertanyaan kosong (cek header CSV)';
+      else if (jns.Tipe_Penilaian === 'AUTO_PG' && (!o.Opsi_A || !o.Opsi_B)) err = 'Opsi A & B wajib diisi';
+      else if (jns.Tipe_Penilaian === 'AUTO_PG' && !/^[A-E]$/i.test(o.Kunci_Jawaban || '')) err = 'Opsi Kunci Kosong / harus A-E';
       else if (o.Bobot_Nilai <= 0 || o.Bobot_Nilai > 100) err = 'Bobot harus 1–100';
 
       o._valid = !err;
@@ -1743,10 +1807,13 @@
   }
 
   function downloadTemplateCsv() {
+    const list = Store.data.masterJenis || [];
+    const pgId = (list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || { ID_Jenis: 'JNS-PG' }).ID_Jenis;
+    const kasusId = (list.find(j => j.Tipe_Penilaian === 'RUBRIK_MANUAL') || { ID_Jenis: 'JNS-KASUS' }).ID_Jenis;
     const csv = '\uFEFF' + [
       'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai',
-      'SL-KTUN-101,JNS-PG,Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",20',
-      'SL-KASUS-201,JNS-KASUS,Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",50'
+      `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",20`,
+      `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",50`
     ].join('\r\n');
     triggerDownload(csv, 'Template_Bank_Soal_CAT_Posbakum_PTUN.csv', 'text/csv;charset=utf-8;');
   }
