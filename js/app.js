@@ -827,18 +827,8 @@
   };
 
   function updateEnvBanner() {
-    const modeLabel = document.getElementById('env-mode-label');
-    const desc = document.getElementById('env-desc');
     const demoBox = document.getElementById('demo-quick-box');
-    if (isLiveMode()) {
-      if (modeLabel) modeLabel.textContent = 'LIVE BACKEND GAS TERHUBUNG';
-      if (desc) desc.textContent = 'Terhubung ke Google Apps Script REST API + CacheX Berlapis';
-      if (demoBox) demoBox.classList.add('hidden');
-    } else {
-      if (modeLabel) modeLabel.textContent = 'MODE SIMULASI LOKAL (0ms)';
-      if (desc) desc.textContent = 'Seluruh fitur interaktif siap diuji • Pasang URL GAS di js/config.js untuk mode produksi';
-      if (demoBox) demoBox.classList.remove('hidden');
-    }
+    if (demoBox) demoBox.classList.toggle('hidden', isLiveMode());
     Perf.render();
   }
 
@@ -4025,8 +4015,10 @@
       toast('Anda telah keluar dari sesi.', 'info');
     });
 
-    document.getElementById('btn-connect-gas').addEventListener('click', openConnectGasModal);
-    document.getElementById('btn-verify-qr-public').addEventListener('click', openVerifyQrModal);
+    const btnConnGas = document.getElementById('btn-connect-gas');
+    if (btnConnGas) btnConnGas.addEventListener('click', openConnectGasModal);
+    const btnVerifyQr = document.getElementById('btn-verify-qr-public');
+    if (btnVerifyQr) btnVerifyQr.addEventListener('click', openVerifyQrModal);
 
     // Sensor Anti-Cheat Pindah Tab Khusus Peserta Aktif CBT
     let lastViolationTs = 0;

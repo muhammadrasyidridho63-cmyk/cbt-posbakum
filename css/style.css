@@ -124,55 +124,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 /* ==========================================================================
-   DEMO / CONNECTION STATUS TOP STRIP
-   ========================================================================== */
-.env-banner {
-  background: linear-gradient(90deg, #091B2C 0%, #0F5132 100%);
-  color: #FFFFFF;
-  font-size: 12px;
-  padding: 6px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  z-index: 90;
-  position: relative;
-}
-.env-banner-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 223, 153, 0.18);
-  color: var(--gold-bright);
-  font-weight: 700;
-  font-size: 11px;
-}
-.env-banner-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.env-btn {
-  background: rgba(255, 255, 255, 0.14);
-  color: #FFFFFF;
-  padding: 3px 10px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  transition: background 0.15s;
-}
-.env-btn:hover {
-  background: rgba(255, 255, 255, 0.24);
-}
-
-/* ==========================================================================
    1. LOGIN & EXAM TOKEN GATEWAY
    ========================================================================== */
 .login-wrapper {
-  min-height: calc(100vh - 34px);
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1266,7 +1221,7 @@ input[type="range"].judicial-slider {
     color: #000000 !important;
     font-size: 11pt;
   }
-  .env-banner, #login-shell, #app-shell, #cbt-shell, #modal-root, #toast-root {
+  #login-shell, #app-shell, #cbt-shell, #modal-root, #toast-root {
     display: none !important;
   }
   #print-berita-acara {
