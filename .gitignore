@@ -1,0 +1,6 @@
+# Jangan pernah unggah kode backend Google Apps Script atau dokumen internal ke GitHub Pages publik
+backend/
+PRD.md
+PANDUAN_DEPLOY.md
+.DS_Store
+Thumbs.db

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CAT-Posbakum PTUN — Sistem Seleksi Kompetensi Pos Bantuan Hukum</title>
+  <meta name="description" content="Platform Computer Assisted Test (CAT) & Evaluasi Seleksi Penyedia Layanan Pos Bantuan Hukum Pengadilan Tata Usaha Negara — Acuan PERMA No. 1 Tahun 2014." />
+
+  <!-- Preconnect untuk memangkas latensi DNS/TLS Google Apps Script & Font (Prinsip 9) -->
+  <link rel="preconnect" href="https://script.google.com" />
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+
+  <!-- Pita Status Koneksi Backend / Simulasi Lokal -->
+  <div id="env-banner" class="env-banner">
+    <div class="flex items-center gap-2 flex-wrap">
+      <span id="env-badge" class="env-banner-badge">
+        <span class="material-symbols-outlined" style="font-size:14px;">bolt</span>
+        <span id="env-mode-label">Memeriksa Koneksi API...</span>
+      </span>
+      <span id="env-desc" class="text-xs" style="opacity:0.9;">Arsitektur Decoupled REST API + Instant UX Cache</span>
+    </div>
+    <div class="env-banner-actions">
+      <button type="button" id="btn-verify-qr-public" class="env-btn">
+        <span class="material-symbols-outlined" style="font-size:14px;">qr_code_scanner</span> Verifikasi QR BA
+      </button>
+      <button type="button" id="btn-connect-gas" class="env-btn">
+        <span class="material-symbols-outlined" style="font-size:14px;">link</span> Koneksi API
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       1. LOGIN & EXAM TOKEN GATEWAY SHELL
+       ======================================================================== -->
+  <div id="login-shell" class="login-wrapper">
+    <div class="login-card">
+      <!-- Panel Kiri: Identitas Yudisial PTUN -->
+      <div class="login-brand-pane">
+        <div style="position:relative; z-index:2;">
+          <div class="judicial-crest-box mb-3">
+            <span class="material-symbols-outlined" style="font-size:34px; color:var(--gold-bright);">balance</span>
+          </div>
+          <span class="pill-judicial mb-2">
+            <span class="pulse-dot" style="width:6px;height:6px;background:var(--gold-bright);"></span>
+            Portal Resmi Seleksi Peratun
+          </span>
+          <h1 class="text-2xl font-bold mt-2" style="color:#FFFFFF; letter-spacing:-0.4px;" id="login-app-title">CAT-Posbakum PTUN</h1>
+          <p class="text-sm mt-2" style="color:rgba(255,255,255,0.84); max-width:420px; line-height:1.6;" id="login-instansi-sub">
+            Sistem Ujian Berbasis Komputer &amp; Evaluasi Seleksi Pos Bantuan Hukum Pengadilan Tata Usaha Negara
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-3 my-4" style="position:relative; z-index:2;">
+          <div class="trust-item">
+            <div class="trust-icon"><span class="material-symbols-outlined">gavel</span></div>
+            <div>
+              <div class="font-heading font-bold text-sm" style="color:#FFFFFF;">Standarisasi Kompetensi Teknis</div>
+              <p class="text-xs" style="color:rgba(255,255,255,0.78);">Pengujian komprehensif Objek Sengketa KTUN, Tenggang Waktu 90 Hari, &amp; Hukum Acara PTUN.</p>
+            </div>
+          </div>
+          <div class="trust-item">
+            <div class="trust-icon"><span class="material-symbols-outlined">verified</span></div>
+            <div>
+              <div class="font-heading font-bold text-sm" style="color:#FFFFFF;">Objektivitas &amp; Penilaian Transparan</div>
+              <p class="text-xs" style="color:rgba(255,255,255,0.78);">Auto-grading instan Pilihan Ganda terintegrasi rubrik terukur untuk Studi Kasus &amp; Draf Gugatan.</p>
+            </div>
+          </div>
+          <div class="trust-item">
+            <div class="trust-icon"><span class="material-symbols-outlined">policy</span></div>
+            <div>
+              <div class="font-heading font-bold text-sm" style="color:#FFFFFF;">Landasan Hukum Resmi</div>
+              <p class="text-xs" style="color:rgba(255,255,255,0.78);">Sesuai ketentuan PERMA No. 1 Tahun 2014 &amp; UU Peradilan Tata Usaha Negara.</p>
+            </div>
+          </div>
+        </div>
+
+        <div style="position:relative; z-index:2; font-size:11px; letter-spacing:0.6px; text-transform:uppercase; color:rgba(255,255,255,0.65);">
+          Direktorat Jenderal Badan Peradilan Militer dan Peradilan Tata Usaha Negara • MA-RI
+        </div>
+      </div>
+
+      <!-- Panel Kanan: Form Autentikasi Dual-Mode -->
+      <div class="login-form-pane">
+        <div>
+          <div class="tab-segmented" role="tablist">
+            <button type="button" id="tab-btn-peserta" class="tab-seg-btn active">
+              <span class="material-symbols-outlined" style="font-size:18px;">badge</span>
+              Peserta Ujian (Token)
+            </button>
+            <button type="button" id="tab-btn-internal" class="tab-seg-btn">
+              <span class="material-symbols-outlined" style="font-size:18px;">admin_panel_settings</span>
+              Panitia / Penguji / PPK
+            </button>
+          </div>
+
+          <div id="login-error-box" class="hidden mb-3" style="padding:10px 12px; border-radius:10px; background:var(--danger-bg); color:var(--danger-text); display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div class="flex items-center gap-2 text-xs font-semibold">
+              <span class="material-symbols-outlined" style="font-size:18px;">error</span>
+              <span id="login-error-text">Kredensial atau token tidak valid.</span>
+            </div>
+            <button type="button" id="btn-close-login-err" style="color:var(--danger-text);">
+              <span class="material-symbols-outlined" style="font-size:16px;">close</span>
+            </button>
+          </div>
+
+          <!-- Form 1: Peserta CBT -->
+          <form id="form-login-peserta" class="flex flex-col gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-navy">Autentikasi Sesi Ujian Peserta</h2>
+              <p class="text-xs text-muted mt-1">Masukkan Kode Peserta, PIN Akses 6 digit, dan Token Sesi Ujian aktif dari Panitia.</p>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="inp-kode-peserta">Kode Peserta Ujian</label>
+              <input id="inp-kode-peserta" type="text" class="form-control code-token" placeholder="Contoh: PSBK-2026-001" autocomplete="username" required />
+            </div>
+
+            <div class="form-group">
+              <div class="flex items-center justify-between">
+                <label class="form-label" for="inp-pin-peserta">PIN Akses Peserta</label>
+                <button type="button" id="btn-toggle-pin" class="text-xs font-semibold text-emerald">Tampilkan PIN</button>
+              </div>
+              <input id="inp-pin-peserta" type="password" class="form-control code-token" placeholder="••••••" autocomplete="current-password" required />
+            </div>
+
+            <div class="token-highlight-card flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <label for="inp-token-ujian" class="font-heading text-xs font-bold" style="color:var(--warning-text); text-transform:uppercase;">
+                  <span class="material-symbols-outlined" style="font-size:16px;">key</span> Token Sesi Ujian Aktif
+                </label>
+                <span class="badge badge-warning">Wajib Validasi</span>
+              </div>
+              <input id="inp-token-ujian" type="text" maxlength="16" class="token-input-big code-token" placeholder="PTUN-XXXX-XX" required />
+            </div>
+
+            <button type="submit" id="btn-submit-peserta" class="btn btn-primary btn-lg w-full mt-1">
+              <span class="material-symbols-outlined">login</span>
+              <span>Masuk Ruang Ujian CBT</span>
+            </button>
+          </form>
+
+          <!-- Form 2: Internal PTUN (Panitia / Penguji / PPK) -->
+          <form id="form-login-internal" class="hidden flex flex-col gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-navy">Akses Aparatur &amp; Panitia Seleksi</h2>
+              <p class="text-xs text-muted mt-1">Khusus Panitia Seleksi, Tim Penguji Teknis, serta Pejabat Pembuat Komitmen (PPK) / Pimpinan PTUN.</p>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="inp-identitas-internal">Email Dinas / NIP / ID Pengguna</label>
+              <input id="inp-identitas-internal" type="text" class="form-control" placeholder="panitia@ptun.go.id atau NIP" autocomplete="username" required />
+            </div>
+
+            <div class="form-group">
+              <div class="flex items-center justify-between">
+                <label class="form-label" for="inp-sandi-internal">Kata Sandi</label>
+                <button type="button" id="btn-toggle-sandi" class="text-xs font-semibold text-emerald">Tampilkan</button>
+              </div>
+              <input id="inp-sandi-internal" type="password" class="form-control" placeholder="••••••••••••" autocomplete="current-password" required />
+            </div>
+
+            <button type="submit" id="btn-submit-internal" class="btn btn-navy btn-lg w-full mt-2">
+              <span class="material-symbols-outlined">shield_person</span>
+              <span>Masuk Dashboard Portal PTUN</span>
+            </button>
+          </form>
+
+          <!-- Kotak Pintasan Akun Demo (Hanya muncul saat Mode Simulasi Lokal) -->
+          <div id="demo-quick-box" class="hidden mt-4" style="padding:11px 13px; border-radius:10px; background:var(--surface-low); border:1px dashed #CBD5E1;">
+            <div class="text-xs font-bold text-navy mb-2 flex items-center gap-1">
+              <span class="material-symbols-outlined" style="font-size:15px; color:var(--primary-container);">science</span>
+              Isi Cepat Akun Uji Coba (Mode Simulasi Lokal):
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="admin">Panitia (Admin)</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="penguji">Tim Penguji</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="ppk">PPK / Pimpinan</button>
+              <button type="button" class="btn btn-sm btn-primary" data-demo-fill="peserta">Peserta CBT + Token</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3" style="border-top:1px solid var(--border-subtle);">
+          <div class="flex items-start gap-2 text-xs text-muted">
+            <span class="material-symbols-outlined" style="font-size:16px;">security</span>
+            <span>Sistem mencatat waktu pengerjaan, tanda tangan sesi HMAC, dan perpindahan layar tab secara otomatis demi integritas seleksi.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       2. SIDEBAR DASHBOARD SHELL (ADMIN, PENGUJI & PPK/PIMPINAN)
+       ======================================================================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar Kiri (248px) -->
+    <aside id="sidebar" class="sidebar" aria-label="Menu Utama">
+      <div>
+        <div class="sidebar-brand">
+          <div class="brand-emblem-sm">
+            <span class="material-symbols-outlined" style="font-size:21px;">balance</span>
+          </div>
+          <div style="min-width:0;">
+            <div class="font-heading font-bold text-sm text-navy" style="letter-spacing:-0.3px;">CAT-POSBAKUM</div>
+            <div class="text-xs text-muted" id="sidebar-subtitle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">PTUN — Seleksi LPBH</div>
+          </div>
+        </div>
+
+        <nav id="sidebar-nav" class="sidebar-nav">
+          <div class="nav-section-label">Utama &amp; Pengawasan</div>
+          <button type="button" class="nav-link active" data-route="dashboard" data-roles="ADMIN_PANITIA,PENGUJI,PPK_PIMPINAN">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">dashboard</span>
+              <span class="nav-link-text">Dashboard</span>
+            </span>
+          </button>
+          <button type="button" class="nav-link" data-route="monitor-live" data-roles="ADMIN_PANITIA,PENGUJI">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">sensors</span>
+              <span class="nav-link-text">Monitor Real-Time</span>
+            </span>
+            <span class="pulse-dot" title="Live Proctoring"></span>
+          </button>
+
+          <div class="nav-section-label" data-roles="ADMIN_PANITIA,PENGUJI">Manajemen Ujian</div>
+          <button type="button" class="nav-link" data-route="bank-soal" data-roles="ADMIN_PANITIA,PENGUJI">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">folder_zip</span>
+              <span class="nav-link-text">Bank Soal &amp; Import CSV</span>
+            </span>
+            <span id="nav-badge-soal" class="badge badge-neutral">0</span>
+          </button>
+          <button type="button" class="nav-link" data-route="master-jenis" data-roles="ADMIN_PANITIA,PENGUJI">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">category</span>
+              <span class="nav-link-text">Master Jenis Soal</span>
+            </span>
+          </button>
+          <button type="button" class="nav-link" data-route="sesi-token" data-roles="ADMIN_PANITIA">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">key</span>
+              <span class="nav-link-text">Sesi &amp; Token Ujian</span>
+            </span>
+          </button>
+          <button type="button" class="nav-link" data-route="peserta-lpbh" data-roles="ADMIN_PANITIA">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">groups</span>
+              <span class="nav-link-text">Data Peserta &amp; LPBH</span>
+            </span>
+          </button>
+
+          <div class="nav-section-label">Evaluasi &amp; Pelaporan</div>
+          <button type="button" class="nav-link" data-route="koreksi-kasus" data-roles="ADMIN_PANITIA,PENGUJI">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">rate_review</span>
+              <span class="nav-link-text">Koreksi Studi Kasus</span>
+            </span>
+            <span id="nav-badge-koreksi" class="badge badge-danger">0</span>
+          </button>
+          <button type="button" class="nav-link" data-route="laporan-ba" data-roles="ADMIN_PANITIA,PENGUJI,PPK_PIMPINAN">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">description</span>
+              <span class="nav-link-text">Laporan &amp; Berita Acara</span>
+            </span>
+          </button>
+          <button type="button" class="nav-link" data-route="log-audit" data-roles="ADMIN_PANITIA,PPK_PIMPINAN">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">verified_user</span>
+              <span class="nav-link-text">Audit, Keamanan &amp; Migrasi</span>
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="statutory-box">
+          <span class="material-symbols-outlined" style="font-size:18px; color:var(--primary-container);">gavel</span>
+          <span>Seleksi Transparan &amp; Akuntabel — Acuan PERMA No. 1 Tahun 2014</span>
+        </div>
+        <button type="button" id="btn-logout-internal" class="logout-btn">
+          <span class="material-symbols-outlined">logout</span>
+          <span>Keluar Sesi</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Kolom Utama -->
+    <div class="main-column">
+      <header class="top-header">
+        <div class="header-left">
+          <button type="button" id="btn-mobile-menu" class="mobile-menu-btn" aria-label="Buka Menu">
+            <span class="material-symbols-outlined">menu</span>
+          </button>
+          <span class="material-symbols-outlined text-muted" style="font-size:20px;">domain</span>
+          <span class="text-xs font-semibold text-muted" id="hdr-instansi">Portal Seleksi PTUN</span>
+          <span class="text-muted">/</span>
+          <span class="font-heading font-bold text-sm text-navy" id="hdr-page-title">Dashboard</span>
+        </div>
+
+        <div class="header-search">
+          <span class="material-symbols-outlined">search</span>
+          <input type="text" id="global-search-input" placeholder="Cari cepat peserta, LPBH, atau soal..." />
+        </div>
+
+        <div class="header-right">
+          <div id="perf-telemetry" class="perf-pill" title="Telemetri Latensi API & Cache">
+            <span class="material-symbols-outlined" style="font-size:14px; color:var(--success-solid);">speed</span>
+            <span id="perf-label">0ms • Cache Ready</span>
+          </div>
+          <button type="button" id="btn-sync-now" class="btn btn-sm btn-secondary" title="Segarkan data dari server">
+            <span class="material-symbols-outlined" style="font-size:16px;">sync</span>
+            <span>Sinkron</span>
+          </button>
+          <div class="user-chip">
+            <div id="hdr-user-avatar" class="avatar-circle">PT</div>
+            <div>
+              <div id="hdr-user-name" class="font-heading font-bold text-xs text-navy">Panitia PTUN</div>
+              <div id="hdr-user-role" class="text-xs text-muted" style="font-size:11px;">ADMIN_PANITIA</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Kontainer Halaman Hidup (Living SPA Views — 0ms Switch) -->
+      <main id="page-canvas" class="page-canvas">
+        <section id="view-dashboard" class="spa-view"></section>
+        <section id="view-bank-soal" class="spa-view hidden"></section>
+        <section id="view-master-jenis" class="spa-view hidden"></section>
+        <section id="view-sesi-token" class="spa-view hidden"></section>
+        <section id="view-peserta-lpbh" class="spa-view hidden"></section>
+        <section id="view-monitor-live" class="spa-view hidden"></section>
+        <section id="view-koreksi-kasus" class="spa-view hidden"></section>
+        <section id="view-laporan-ba" class="spa-view hidden"></section>
+        <section id="view-log-audit" class="spa-view hidden"></section>
+      </main>
+
+      <footer class="official-footer">
+        <span id="ftr-left">ptun-jakarta.go.id • Kontak Sekretariat Panitia Seleksi Posbakum</span>
+        <span>&copy; 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       3. RUANG UJIAN CBT FULL-SCREEN SHELL (PESERTA)
+       ======================================================================== -->
+  <div id="cbt-shell" class="cbt-shell hidden"></div>
+
+  <!-- ========================================================================
+       4. MODAL, TOAST & DOKUMEN CETAK BERITA ACARA A4
+       ======================================================================== -->
+  <div id="modal-root" class="hidden"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+  <div id="print-berita-acara"></div>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
