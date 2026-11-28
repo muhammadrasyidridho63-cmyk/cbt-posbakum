@@ -148,7 +148,10 @@
         NOTIF_EMAIL_AKTIF: 'TRUE',
         FOOTER_KIRI: '',
         FOOTER_KANAN: '© 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)',
-        FOOTER_AKTIF: 'TRUE'
+        FOOTER_AKTIF: 'TRUE',
+        APP_LOGO_URL: '',
+        APP_BRAND_TITLE: 'CAT-POSBAKUM',
+        APP_BRAND_SUBTITLE: 'PTUN — Seleksi LPBH'
       },
       masterJenis: [
         {
@@ -1034,8 +1037,38 @@
     if (sbName) sbName.textContent = Store.session.nama || 'Aparatur PTUN';
     if (sbRole) sbRole.textContent = roleLabel;
     if (sbAvatar) sbAvatar.textContent = initials(Store.session.nama);
+    applyBrandingSettings();
     applyFooterSettings();
     updateNavBadges();
+  }
+
+  function applyBrandingSettings() {
+    const p = (Store.data && Store.data.pengaturan) || {};
+    const title = (p.APP_BRAND_TITLE && String(p.APP_BRAND_TITLE).trim()) || 'CAT-POSBAKUM';
+    const sub = (p.APP_BRAND_SUBTITLE && String(p.APP_BRAND_SUBTITLE).trim()) || 'PTUN — Seleksi LPBH';
+    const logoUrl = (p.APP_LOGO_URL && String(p.APP_LOGO_URL).trim()) || '';
+
+    const sbTitle = document.getElementById('sidebar-title');
+    const sbSub = document.getElementById('sidebar-subtitle');
+    const sbLogo = document.getElementById('sidebar-brand-logo');
+    const loginTitle = document.getElementById('login-app-title');
+    const loginLogo = document.getElementById('login-brand-logo');
+
+    if (sbTitle) sbTitle.textContent = title;
+    if (sbSub) sbSub.textContent = sub;
+    if (loginTitle) loginTitle.textContent = title;
+    document.title = `${title} — ${sub}`;
+
+    if (sbLogo) {
+      sbLogo.innerHTML = logoUrl
+        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:100%; height:100%; object-fit:contain; border-radius:8px;" />`
+        : `<span class="material-symbols-outlined" style="font-size:21px;">balance</span>`;
+    }
+    if (loginLogo) {
+      loginLogo.innerHTML = logoUrl
+        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:42px; height:42px; object-fit:contain; border-radius:8px;" />`
+        : `<span class="material-symbols-outlined" style="font-size:34px; color:var(--gold-bright);">balance</span>`;
+    }
   }
 
   function applyFooterSettings() {
@@ -2333,14 +2366,19 @@
       <div class="flex items-center justify-between flex-wrap gap-3">
         <div>
           <span class="badge badge-info mb-2">PENGATURAN SISTEM, HAK AKSES &amp; TAMPILAN</span>
-          <h1 class="text-xl font-bold text-navy mt-1">${pengaturanSubTab === 'footer' ? 'Pengaturan Footer Aplikasi' : 'Pengaturan User &amp; Pembagian Role'}</h1>
-          <p class="text-xs text-muted mt-1">${pengaturanSubTab === 'footer'
-            ? 'Sesuaikan informasi website, kontak sekretariat, teks hak cipta, atau sembunyikan bilah footer resmi di bagian bawah aplikasi.'
-            : 'Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun.'}</p>
+          <h1 class="text-xl font-bold text-navy mt-1">${pengaturanSubTab === 'branding' ? 'Pengaturan Logo &amp; Identitas Aplikasi' : (pengaturanSubTab === 'footer' ? 'Pengaturan Footer Aplikasi' : 'Pengaturan User &amp; Pembagian Role')}</h1>
+          <p class="text-xs text-muted mt-1">${pengaturanSubTab === 'branding'
+            ? 'Ubah gambar logo, judul utama, dan subjudul aplikasi yang tampil di sidebar dan halaman login.'
+            : (pengaturanSubTab === 'footer'
+              ? 'Sesuaikan informasi website, kontak sekretariat, teks hak cipta, atau sembunyikan bilah footer resmi di bagian bawah aplikasi.'
+              : 'Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun.')}</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button type="button" class="btn btn-sm ${pengaturanSubTab === 'users' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="users">
             <span class="material-symbols-outlined" style="font-size:16px;">manage_accounts</span> Pengaturan User
+          </button>
+          <button type="button" class="btn btn-sm ${pengaturanSubTab === 'branding' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="branding">
+            <span class="material-symbols-outlined" style="font-size:16px;">palette</span> Logo &amp; Judul
           </button>
           <button type="button" class="btn btn-sm ${pengaturanSubTab === 'footer' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="footer">
             <span class="material-symbols-outlined" style="font-size:16px;">dock_to_bottom</span> Pengaturan Footer
@@ -2348,6 +2386,158 @@
         </div>
       </div>
     `;
+
+    if (pengaturanSubTab === 'branding') {
+      const p = (Store.data && Store.data.pengaturan) || {};
+      const curTitle = p.APP_BRAND_TITLE || 'CAT-POSBAKUM';
+      const curSub = p.APP_BRAND_SUBTITLE || 'PTUN — Seleksi LPBH';
+      const curLogo = p.APP_LOGO_URL || '';
+
+      el.innerHTML = `
+        <div class="flex flex-col gap-5">
+          ${headerTabs}
+
+          <!-- Pratinjau Langsung Logo & Judul -->
+          <div class="card flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-navy">Pratinjau Langsung Header Sidebar</h2>
+              <span class="badge badge-success">Live Preview</span>
+            </div>
+            <div style="display:inline-flex; align-items:center; gap:12px; padding:14px 18px; border-radius:12px; background:var(--surface-low); border:1px solid var(--border-subtle); max-width:340px;">
+              <div id="brand-prev-logo" class="brand-emblem-sm">
+                ${curLogo
+                  ? `<img src="${esc(curLogo)}" alt="Logo" style="width:100%; height:100%; object-fit:contain; border-radius:8px;" />`
+                  : `<span class="material-symbols-outlined" style="font-size:21px;">balance</span>`}
+              </div>
+              <div style="min-width:0;">
+                <div id="brand-prev-title" class="font-heading font-bold text-sm text-navy" style="letter-spacing:-0.3px;">${esc(curTitle)}</div>
+                <div id="brand-prev-sub" class="text-xs text-muted">${esc(curSub)}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Form Pengaturan Logo & Judul -->
+          <div class="card">
+            <h2 class="text-sm font-bold text-navy mb-3">Konfigurasi Logo &amp; Teks Identitas</h2>
+            <form id="form-pengaturan-branding" class="flex flex-col gap-4">
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Judul Utama Aplikasi</label>
+                  <input type="text" name="APP_BRAND_TITLE" id="inp-brand-title" class="form-control" placeholder="Contoh: CAT-POSBAKUM" value="${esc(curTitle)}" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Subjudul (Baris Kedua)</label>
+                  <input type="text" name="APP_BRAND_SUBTITLE" id="inp-brand-sub" class="form-control" placeholder="Contoh: PTUN Palembang — Seleksi LPBH" value="${esc(curSub)}" required />
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Unggah File Logo (PNG / JPG / SVG / WebP)</label>
+                  <input type="file" id="inp-brand-file" accept="image/*" class="form-control" />
+                  <span class="text-xs text-muted">Otomatis dikompres ke ukuran ringan (maks. 160x160px) agar tersimpan cepat di database.</span>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Atau URL Gambar Logo (Opsional)</label>
+                  <input type="text" name="APP_LOGO_URL" id="inp-brand-url" class="form-control" placeholder="https://... atau hasil unggah otomatis" value="${esc(curLogo)}" />
+                  <span class="text-xs text-muted">Kosongkan untuk kembali menggunakan ikon timbangan bawaan.</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between flex-wrap gap-2 mt-1">
+                <button type="button" id="btn-reset-logo-default" class="btn btn-secondary">
+                  <span class="material-symbols-outlined" style="font-size:17px;">restart_alt</span> Kembalikan Logo Default
+                </button>
+                <button type="submit" class="btn btn-primary">
+                  <span class="material-symbols-outlined" style="font-size:18px;">save</span> Simpan Logo &amp; Judul
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+
+      el.querySelectorAll('[data-pengaturan-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pengaturanSubTab = btn.getAttribute('data-pengaturan-tab');
+          renderPengaturan();
+        });
+      });
+
+      const syncBrandPreview = () => {
+        const t = document.getElementById('inp-brand-title').value.trim() || 'CAT-POSBAKUM';
+        const s = document.getElementById('inp-brand-sub').value.trim() || 'PTUN — Seleksi LPBH';
+        const u = document.getElementById('inp-brand-url').value.trim();
+        document.getElementById('brand-prev-title').textContent = t;
+        document.getElementById('brand-prev-sub').textContent = s;
+        document.getElementById('brand-prev-logo').innerHTML = u
+          ? `<img src="${esc(u)}" alt="Logo" style="width:100%; height:100%; object-fit:contain; border-radius:8px;" />`
+          : `<span class="material-symbols-outlined" style="font-size:21px;">balance</span>`;
+      };
+
+      ['inp-brand-title', 'inp-brand-sub', 'inp-brand-url'].forEach(id => {
+        const inp = document.getElementById(id);
+        if (inp) inp.addEventListener('input', syncBrandPreview);
+      });
+
+      const fileInp = document.getElementById('inp-brand-file');
+      if (fileInp) {
+        fileInp.addEventListener('change', e => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = ev => {
+            const img = new Image();
+            img.onload = () => {
+              const maxSide = 160;
+              const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUri = canvas.toDataURL('image/png');
+              document.getElementById('inp-brand-url').value = dataUri;
+              syncBrandPreview();
+              toast('Gambar logo dimuat ke pratinjau. Klik Simpan untuk menerapkan.', 'info');
+            };
+            img.onerror = () => toast('File gambar tidak dapat dibaca.', 'error');
+            img.src = String(ev.target.result || '');
+          };
+          reader.readAsDataURL(f);
+        });
+      }
+
+      const btnResetLogo = document.getElementById('btn-reset-logo-default');
+      if (btnResetLogo) {
+        btnResetLogo.addEventListener('click', () => {
+          document.getElementById('inp-brand-url').value = '';
+          if (fileInp) fileInp.value = '';
+          syncBrandPreview();
+        });
+      }
+
+      document.getElementById('form-pengaturan-branding').addEventListener('submit', async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const patch = {
+          APP_BRAND_TITLE: String(fd.get('APP_BRAND_TITLE') || '').trim() || 'CAT-POSBAKUM',
+          APP_BRAND_SUBTITLE: String(fd.get('APP_BRAND_SUBTITLE') || '').trim() || 'PTUN — Seleksi LPBH',
+          APP_LOGO_URL: String(fd.get('APP_LOGO_URL') || '').trim()
+        };
+        Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, patch);
+        Store.persistData();
+        applyBrandingSettings();
+        toast('Logo & identitas aplikasi berhasil disimpan!', 'success');
+        const res = await api('simpanPengaturan', { pengaturan: patch });
+        if (res && !res.success) {
+          toast(res.message || 'Gagal menyinkronkan logo ke server.', 'error');
+        }
+      });
+      return;
+    }
 
     if (pengaturanSubTab === 'footer') {
       const p = (Store.data && Store.data.pengaturan) || {};
@@ -5019,6 +5209,7 @@
     Store.init();
     setupGlobalEvents();
     updateEnvBanner();
+    applyBrandingSettings();
 
     if (Store.session && Store.token) {
       if (Store.session.role === 'PESERTA') {
@@ -5038,6 +5229,14 @@
       }
     } else {
       showShell('login');
+      if (isLiveMode()) {
+        const cfg = await api('publicConfig', {});
+        if (cfg && cfg.success && cfg.data) {
+          Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfg.data);
+          Store.persistData();
+          applyBrandingSettings();
+        }
+      }
     }
   });
 })();
