@@ -1596,12 +1596,25 @@
   let soalSearchQuery = '';
   let soalFilterKat = '';
   let soalFilterJenis = '';
+  let csvTargetJenisId = '';
+  let lastRawCsvText = '';
 
   function renderBankSoal() {
     const el = document.getElementById('view-bank-soal');
     const db = Store.data;
     const jenisMap = {};
     db.masterJenis.forEach(j => { jenisMap[j.ID_Jenis] = j; });
+    const sesiMap = {};
+    (db.sesiUjian || []).forEach(s => { sesiMap[s.ID_Sesi] = s; });
+
+    const formatJenisLabel = j => {
+      const prefix = j.Kode_Soal ? `[${j.Kode_Soal}] ` : '';
+      const sesiObj = j.ID_Sesi ? sesiMap[j.ID_Sesi] : null;
+      const sesiTag = sesiObj
+        ? ` — ${sesiObj.Nama_Seleksi} (${j.ID_Sesi})`
+        : (j.ID_Sesi ? ` — ${j.ID_Sesi}` : ' — Semua Event (Global)');
+      return `${prefix}${j.Nama_Jenis_Soal}${sesiTag}`;
+    };
 
     const pgCount = db.bankSoal.filter(q => (jenisMap[q.ID_Jenis_Soal] || {}).Tipe_Penilaian !== 'RUBRIK_MANUAL').length;
     const kasusCount = db.bankSoal.length - pgCount;
@@ -1669,11 +1682,26 @@
             <span class="badge badge-success">RFC-4180 Parser Ready</span>
           </div>
 
+          <div class="flex items-center justify-between flex-wrap gap-3" style="background:var(--surface-soft, #f8fafc); padding:10px 14px; border-radius:10px; border:1px solid var(--border-subtle, #e2e8f0);">
+            <div class="flex flex-col">
+              <label for="csv-target-jenis-sel" class="text-xs font-bold text-navy">Target Jenis / Kode Soal Tujuan Import (Opsional)</label>
+              <span class="text-xs text-muted">Pilih sesi/jenis soal tujuan agar seluruh baris CSV otomatis masuk ke sesi tersebut tanpa menimpa soal sesi lain.</span>
+            </div>
+            <select id="csv-target-jenis-sel" class="form-control" style="min-width:280px; max-width:420px;">
+              <option value="">-- Ikuti kolom ID_Jenis_Soal di dalam file CSV --</option>
+              ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" ${csvTargetJenisId === j.ID_Jenis ? 'selected' : ''}>${esc(formatJenisLabel(j))}</option>`).join('')}
+            </select>
+          </div>
+
           <div class="csv-dropzone" id="csv-dropzone">
             <input type="file" id="inp-csv-file" accept=".csv,text/csv" />
             <span class="material-symbols-outlined" style="font-size:36px; color:var(--primary-container);">cloud_upload</span>
             <div class="font-heading font-bold text-sm text-navy mt-2">Tarik &amp; Lepas File Bank Soal (.csv) di Sini atau Klik untuk Memilih</div>
-            <div class="text-xs text-muted mt-1">Seluruh baris akan divalidasi terlebih dahulu di tabel pratinjau sebelum dikirim secara batch ke Google Sheets.</div>
+            <div class="text-xs text-muted mt-1">
+              ${csvTargetJenisId && jenisMap[csvTargetJenisId]
+                ? `Target aktif: <strong>${esc(formatJenisLabel(jenisMap[csvTargetJenisId]))}</strong>. Soal sesi lain tetap aman dan tidak akan tertimpa.`
+                : 'Seluruh baris akan divalidasi terlebih dahulu di tabel pratinjau sebelum dikirim secara batch ke Google Sheets.'}
+            </div>
           </div>
 
           ${Store.csvPreviewRows.length ? `
@@ -1822,10 +1850,23 @@
       const reader = new FileReader();
       reader.onload = ev => parseAndValidateSoalCsv(String(ev.target.result || ''));
       reader.readAsText(f, 'UTF-8');
+      e.target.value = '';
     });
 
+    const csvTargetSel = document.getElementById('csv-target-jenis-sel');
+    if (csvTargetSel) {
+      csvTargetSel.addEventListener('change', e => {
+        csvTargetJenisId = e.target.value;
+        if (lastRawCsvText && Store.csvPreviewRows.length) {
+          parseAndValidateSoalCsv(lastRawCsvText);
+        } else {
+          renderBankSoal();
+        }
+      });
+    }
+
     const clearBtn = document.getElementById('btn-clear-csv');
-    if (clearBtn) clearBtn.addEventListener('click', () => { Store.csvPreviewRows = []; renderBankSoal(); });
+    if (clearBtn) clearBtn.addEventListener('click', () => { Store.csvPreviewRows = []; lastRawCsvText = ''; renderBankSoal(); });
 
     const commitBtn = document.getElementById('btn-commit-csv');
     if (commitBtn) commitBtn.addEventListener('click', commitValidCsvRows);
@@ -1841,7 +1882,16 @@
       }, 180);
     });
     document.getElementById('soal-kat-sel').addEventListener('change', e => { soalFilterKat = e.target.value; renderBankSoal(); });
-    document.getElementById('soal-jns-sel').addEventListener('change', e => { soalFilterJenis = e.target.value; renderBankSoal(); });
+    document.getElementById('soal-jns-sel').addEventListener('change', e => {
+      soalFilterJenis = e.target.value;
+      // Sinkronkan target import CSV agar saat user memfilter ke Sesi 2 lalu langsung upload CSV, soal langsung masuk ke Sesi 2
+      csvTargetJenisId = soalFilterJenis;
+      if (lastRawCsvText && Store.csvPreviewRows.length) {
+        parseAndValidateSoalCsv(lastRawCsvText);
+      } else {
+        renderBankSoal();
+      }
+    });
 
     el.querySelectorAll('[data-toggle-soal]').forEach(chk => {
       chk.addEventListener('change', async () => {
@@ -1946,10 +1996,12 @@
     if (!val) {
       return list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || null;
     }
-    // 1. Cocokkan ID_Jenis atau Nama_Jenis_Soal (case-insensitive)
+    // 1. Cocokkan ID_Jenis, Kode_Soal, Nama_Jenis_Soal, atau ID_Sesi (case-insensitive)
     let found = list.find(j =>
       String(j.ID_Jenis || '').trim().toUpperCase() === upper ||
-      String(j.Nama_Jenis_Soal || '').trim().toUpperCase() === upper
+      String(j.Kode_Soal || '').trim().toUpperCase() === upper ||
+      String(j.Nama_Jenis_Soal || '').trim().toUpperCase() === upper ||
+      (j.ID_Sesi && String(j.ID_Sesi).trim().toUpperCase() === upper)
     );
     if (found) return found;
     // 2. Cocokkan alias tipe umum (PG / AUTO_PG / Pilihan Ganda vs RUBRIK / KASUS / ESAI)
@@ -1962,7 +2014,35 @@
     return null;
   }
 
+  function makeUniqueSoalIdForJenis(baseId, targetJenisObj, existingById, usedInBatch) {
+    const cleanBase = String(baseId || '').trim().toUpperCase();
+    const targetJenisId = String((targetJenisObj && targetJenisObj.ID_Jenis) || '').trim().toUpperCase();
+    const existing = existingById[cleanBase];
+    const conflictOtherJenis = existing && String(existing.ID_Jenis_Soal || '').trim().toUpperCase() !== targetJenisId;
+    const conflictInBatch = usedInBatch.has(cleanBase);
+
+    if (!conflictOtherJenis && !conflictInBatch) {
+      usedInBatch.add(cleanBase);
+      return cleanBase;
+    }
+
+    const rawPrefix = String((targetJenisObj && (targetJenisObj.Kode_Soal || targetJenisObj.ID_Jenis)) || 'S')
+      .trim().toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(-8) || 'S';
+    let candidate = `${rawPrefix}-${cleanBase}`;
+    let seq = 2;
+    while (
+      usedInBatch.has(candidate) ||
+      (existingById[candidate] && String(existingById[candidate].ID_Jenis_Soal || '').trim().toUpperCase() !== targetJenisId)
+    ) {
+      candidate = `${rawPrefix}-${cleanBase}-${seq}`;
+      seq++;
+    }
+    usedInBatch.add(candidate);
+    return candidate;
+  }
+
   function parseAndValidateSoalCsv(csvText) {
+    lastRawCsvText = csvText;
     const matrix = parseCsvMatrix(csvText);
     if (matrix.length < 2) {
       toast('File CSV kosong atau tidak memiliki baris data.', 'error');
@@ -1970,18 +2050,31 @@
     }
     const headers = matrix[0].map(mapCsvHeaderToCanonical);
     const masterList = Store.data.masterJenis || [];
+    const forcedJenis = csvTargetJenisId
+      ? masterList.find(j => String(j.ID_Jenis) === String(csvTargetJenisId)) || null
+      : null;
+
+    const existingById = {};
+    (Store.data.bankSoal || []).forEach(q => {
+      existingById[String(q.ID_Soal || '').trim().toUpperCase()] = q;
+    });
+    const usedInBatch = new Set();
 
     Store.csvPreviewRows = matrix.slice(1).map((cols, idx) => {
       const o = {};
       headers.forEach((h, ci) => { o[h] = String(cols[ci] || '').trim(); });
-      o.ID_Soal = o.ID_Soal || `SL-CSV-${Date.now().toString().slice(-4)}-${idx + 1}`;
+      const rawId = String(o.ID_Soal || `SL-CSV-${Date.now().toString().slice(-4)}-${idx + 1}`).trim().toUpperCase();
       o.Kategori_Materi = o.Kategori_Materi || 'Objek Sengketa KTUN';
       o.Bobot_Nilai = Number(o.Bobot_Nilai) || 20;
       o.Kunci_Jawaban = String(o.Kunci_Jawaban || '').trim().toUpperCase();
 
-      const jns = resolveMasterJenis(o.ID_Jenis_Soal, masterList);
+      // Jika target Jenis/Sesi dipilih di kotak Import CSV, gunakan target tersebut; jika tidak, resolve dari kolom CSV
+      const jns = forcedJenis || resolveMasterJenis(o.ID_Jenis_Soal, masterList);
       if (jns) o.ID_Jenis_Soal = jns.ID_Jenis;
       else o.ID_Jenis_Soal = o.ID_Jenis_Soal || ((masterList[0] && masterList[0].ID_Jenis) || 'JNS-PG');
+
+      // Pastikan ID_Soal tidak menimpa soal dari jenis/sesi lain
+      o.ID_Soal = makeUniqueSoalIdForJenis(rawId, jns, existingById, usedInBatch);
 
       let err = '';
       if (!jns) err = `ID_Jenis_Soal "${o.ID_Jenis_Soal}" tidak terdaftar di Master Jenis Soal`;
@@ -2009,41 +2102,79 @@
     });
     if (!valid.length) return;
 
-    // Optimistic UI update seketika
+    const commitBtn = document.getElementById('btn-commit-csv');
+    if (commitBtn) { commitBtn.disabled = true; commitBtn.textContent = 'Menyimpan ke Bank Soal...'; }
+
+    // Simpan snapshot untuk rollback jika server menolak
     const db = Store.data;
+    const prevSnapshot = db.bankSoal.slice();
+
+    // Optimistic UI update seketika (tanpa menimpa soal sesi lain)
     valid.forEach(item => {
-      const idx = db.bankSoal.findIndex(x => x.ID_Soal === item.ID_Soal);
+      const idx = db.bankSoal.findIndex(x => String(x.ID_Soal).toUpperCase() === String(item.ID_Soal).toUpperCase());
       if (idx > -1) db.bankSoal[idx] = item;
       else db.bankSoal.unshift(item);
     });
+
+    // Pastikan filter jenis soal menampilkan hasil impor
+    const importedJenisSet = Array.from(new Set(valid.map(v => v.ID_Jenis_Soal)));
+    if (soalFilterJenis && !importedJenisSet.includes(soalFilterJenis)) {
+      soalFilterJenis = importedJenisSet.length === 1 ? importedJenisSet[0] : '';
+    }
+
     Store.csvPreviewRows = [];
+    lastRawCsvText = '';
     Store.persistData();
     updateNavBadges();
     renderBankSoal();
-    toast(`Berhasil mengimpor ${valid.length} soal valid secara batch!`, 'success');
 
     const res = await api('importBankSoalCsv', { rows: valid });
-    if (!res.success) toast(res.message || 'Gagal sinkron ke server GAS.', 'error');
+    if (res && res.success === false) {
+      db.bankSoal = prevSnapshot;
+      Store.persistData();
+      updateNavBadges();
+      renderBankSoal();
+      toast(res.message || 'Gagal sinkron impor CSV ke server GAS.', 'error');
+      return;
+    }
+
+    // Sinkronkan item hasil server (jika ada penyesuaian ID unik di sisi server)
+    if (res && Array.isArray(res.items) && res.items.length) {
+      db.bankSoal = prevSnapshot.slice();
+      res.items.forEach(item => {
+        const idx = db.bankSoal.findIndex(x => String(x.ID_Soal).toUpperCase() === String(item.ID_Soal).toUpperCase());
+        if (idx > -1) db.bankSoal[idx] = item;
+        else db.bankSoal.unshift(item);
+      });
+      Store.persistData();
+      updateNavBadges();
+      renderBankSoal();
+    }
+
+    toast(res && res.message ? res.message : `Berhasil mengimpor ${valid.length} soal valid secara batch!`, 'success');
   }
 
   function downloadTemplateCsv() {
     const list = Store.data.masterJenis || [];
-    const pgId = (list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || { ID_Jenis: 'JNS-PG' }).ID_Jenis;
+    const activeTargetId = csvTargetJenisId || soalFilterJenis;
+    const targetJenis = activeTargetId ? list.find(j => String(j.ID_Jenis) === String(activeTargetId)) : null;
+    const pgId = (targetJenis || list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || { ID_Jenis: 'JNS-PG' }).ID_Jenis;
     const kasusId = (list.find(j => j.Tipe_Penilaian === 'RUBRIK_MANUAL') || { ID_Jenis: 'JNS-KASUS' }).ID_Jenis;
     const csv = '\uFEFF' + [
       'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai',
       `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",20`,
       `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",50`
     ].join('\r\n');
-    triggerDownload(csv, 'Template_Bank_Soal_CAT_Posbakum_PTUN.csv', 'text/csv;charset=utf-8;');
+    triggerDownload(csv, `Template_Bank_Soal_${pgId}.csv`, 'text/csv;charset=utf-8;');
   }
 
   function openSoalModal(existing) {
     const db = Store.data;
     const isEdit = !!existing;
+    const defaultJenisId = soalFilterJenis || csvTargetJenisId || (db.masterJenis[0] && db.masterJenis[0].ID_Jenis) || 'JNS-PG';
     const q = existing || {
       ID_Soal: 'SL-' + Math.floor(1000 + Math.random() * 9000),
-      ID_Jenis_Soal: (db.masterJenis[0] && db.masterJenis[0].ID_Jenis) || 'JNS-PG',
+      ID_Jenis_Soal: defaultJenisId,
       Kategori_Materi: 'Objek Sengketa KTUN',
       Pertanyaan: '',
       Lampiran_Drive_URL: '',
