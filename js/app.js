@@ -864,6 +864,30 @@
         return { success: true, message: 'Akun pengguna dihapus.' };
       }
 
+      case 'hapusSesiUjian': {
+        const id = String(data.ID_Sesi || '');
+        db.sesiUjian = (db.sesiUjian || []).filter(s => s.ID_Sesi !== id);
+        Store.persistData();
+        return { success: true, message: 'Sesi ujian berhasil dihapus.' };
+      }
+
+      case 'resetSesiUjian': {
+        const id = String(data.ID_Sesi || '');
+        const sesi = (db.sesiUjian || []).find(s => s.ID_Sesi === id);
+        if (sesi) { sesi.Status_Sesi = 'Draft'; sesi.Waktu_Selesai = ''; }
+        (db.peserta || []).forEach(p => {
+          if (p.ID_Sesi === id) {
+            p.Status_Ujian = 'Belum Mulai';
+            p.Waktu_Mulai = '';
+            p.Waktu_Selesai = '';
+            p.Jumlah_Pindah_Tab = 0;
+          }
+        });
+        db.jawabanHasil = (db.jawabanHasil || []).filter(h => h.ID_Sesi !== id);
+        Store.persistData();
+        return { success: true, message: 'Sesi ujian berhasil direset ke Draft (peserta & jawaban dibersihkan).' };
+      }
+
       default:
         return { success: true };
     }
@@ -877,6 +901,7 @@
       .filter(q => {
         if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return false;
         const jns = jenisMap[q.ID_Jenis_Soal];
+        if (jns && jns.Tipe_Penilaian === 'RUBRIK_MANUAL') return false;
         if (jns && jns.ID_Sesi && String(jns.ID_Sesi).trim() !== '') {
           return String(jns.ID_Sesi).trim() === String(sesi.ID_Sesi).trim();
         }
@@ -910,6 +935,15 @@
       draft: null,
       sudahSubmit: !!existing || peserta.Status_Ujian === 'Selesai',
       waktuSubmit: existing ? existing.Waktu_Submit : (peserta.Waktu_Selesai || ''),
+      hasilRingkas: existing ? {
+        ID_Hasil: existing.ID_Hasil,
+        Skor_PG_Otomatis: Number(existing.Skor_PG_Otomatis) || 0,
+        Skor_Kasus_Manual: existing.Skor_Kasus_Manual === '' ? '' : Number(existing.Skor_Kasus_Manual),
+        Nilai_Akhir: Number(existing.Nilai_Akhir) || 0,
+        Status_Kelulusan: existing.Status_Kelulusan || 'MENUNGGU_KOREKSI',
+        Passing_Grade: Number(sesi.Passing_Grade) || 75,
+        Ada_Soal_Kasus: soal.some(s => s.Tipe_Penilaian === 'RUBRIK_MANUAL')
+      } : null,
       broadcast: Store.cbtState.broadcast || ''
     };
   }
@@ -924,7 +958,6 @@
     'sesi-token': 'Sesi & Token Ujian',
     'peserta-lpbh': 'Data Peserta & LPBH',
     'monitor-live': 'Live Proctoring & Monitoring',
-    'koreksi-kasus': 'Koreksi Studi Kasus & Draf Gugatan',
     'laporan-ba': 'Laporan Peringkat & Berita Acara',
     'log-audit': 'Log Audit, Keamanan & Migrasi Database',
     'pengaturan': 'Pengaturan Sistem & Pengguna'
@@ -1010,7 +1043,6 @@
       'bank-soal': ['ADMIN_PANITIA', 'PENGUJI'],
       'master-jenis': ['ADMIN_PANITIA', 'PENGUJI'],
       'monitor-live': ['ADMIN_PANITIA', 'PENGUJI'],
-      'koreksi-kasus': ['ADMIN_PANITIA', 'PENGUJI'],
       'log-audit': ['ADMIN_PANITIA', 'PPK_PIMPINAN'],
       'pengaturan': ['ADMIN_PANITIA']
     };
@@ -1069,7 +1101,6 @@
       case 'sesi-token': renderSesiToken(); break;
       case 'peserta-lpbh': renderPesertaLpbh(); break;
       case 'monitor-live': renderMonitorLive(); break;
-      case 'koreksi-kasus': renderKoreksiKasus(); break;
       case 'laporan-ba': renderLaporanBa(); break;
       case 'log-audit': renderLogAuditAndSystem(); break;
       case 'pengaturan': renderPengaturan(); break;
@@ -1206,13 +1237,13 @@
             <div class="qa-card qa-slate">
               <div>
                 <div class="qa-icon" style="background:var(--surface-container); color:var(--navy);">
-                  <span class="material-symbols-outlined">rate_review</span>
+                  <span class="material-symbols-outlined">key</span>
                 </div>
-                <div class="font-heading font-bold text-sm text-navy">Koreksi Studi Kasus</div>
-                <p class="text-xs text-muted mt-1">Penilaian rubrik terukur untuk analisis KTUN &amp; draf gugatan.</p>
+                <div class="font-heading font-bold text-sm text-navy">Sesi &amp; Token Ujian</div>
+                <p class="text-xs text-muted mt-1">Atur jadwal sesi, durasi, passing grade, reset sesi, dan rotasi token.</p>
               </div>
-              <button type="button" class="btn btn-sm btn-navy w-full" data-go="${canEdit ? 'koreksi-kasus' : 'laporan-ba'}">
-                <span>${canEdit ? 'Mulai Koreksi' : 'Rincian Skor'}</span>
+              <button type="button" class="btn btn-sm btn-navy w-full" data-go="${role === 'ADMIN_PANITIA' ? 'sesi-token' : 'laporan-ba'}">
+                <span>${role === 'ADMIN_PANITIA' ? 'Kelola Sesi' : 'Rincian Skor'}</span>
                 <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
               </button>
             </div>
@@ -1561,10 +1592,10 @@
 
         <!-- Telemetry Ringkas -->
         <div class="grid-4">
-          <div class="card"><div class="text-xs text-muted font-semibold">Total Butir Soal</div><div class="text-2xl font-bold text-navy mt-1">${db.bankSoal.length}</div></div>
+          <div class="card"><div class="text-xs text-muted font-semibold">Total Butir Soal PG</div><div class="text-2xl font-bold text-navy mt-1">${db.bankSoal.length}</div></div>
           <div class="card"><div class="text-xs text-muted font-semibold">Soal Objektif (AUTO_PG)</div><div class="text-2xl font-bold text-emerald mt-1">${pgCount}</div></div>
-          <div class="card"><div class="text-xs text-muted font-semibold">Studi Kasus (RUBRIK)</div><div class="text-2xl font-bold text-navy mt-1">${kasusCount}</div></div>
-          <div class="card"><div class="text-xs text-muted font-semibold">Jenis Soal Terdaftar</div><div class="text-2xl font-bold text-navy mt-1">${db.masterJenis.length}</div></div>
+          <div class="card"><div class="text-xs text-muted font-semibold">Soal Aktif</div><div class="text-2xl font-bold text-navy mt-1">${db.bankSoal.filter(q => String(q.Status_Aktif).toUpperCase() !== 'FALSE').length}</div></div>
+          <div class="card"><div class="text-xs text-muted font-semibold">Jenis / Kode Soal</div><div class="text-2xl font-bold text-navy mt-1">${db.masterJenis.length}</div></div>
         </div>
 
         <!-- Dropzone Import CSV + Pratinjau Validasi -->
@@ -2203,8 +2234,7 @@
                 <div class="form-group">
                   <label class="form-label">Tipe Mesin Penilaian</label>
                   <select name="Tipe_Penilaian" class="form-control">
-                    <option value="AUTO_PG" ${cur.Tipe_Penilaian === 'AUTO_PG' ? 'selected' : ''}>AUTO_PG — Pilihan Ganda</option>
-                    <option value="RUBRIK_MANUAL" ${cur.Tipe_Penilaian === 'RUBRIK_MANUAL' ? 'selected' : ''}>RUBRIK_MANUAL — Studi Kasus</option>
+                    <option value="AUTO_PG" selected>AUTO_PG — Pilihan Ganda Otomatis</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -2734,9 +2764,11 @@
                     <td class="text-xs">Soal: ${esc(s.Acak_Urutan_Soal)} / Opsi: ${esc(s.Acak_Opsi_PG)}</td>
                     <td><span class="badge ${s.Status_Sesi === 'Aktif' ? 'badge-success' : (s.Status_Sesi === 'Draft' ? 'badge-warning' : 'badge-neutral')}">${esc(s.Status_Sesi)}</span></td>
                     <td class="text-right">
-                      <div class="flex justify-end gap-1">
+                      <div class="flex justify-end gap-1 flex-wrap">
                         <button type="button" class="btn btn-sm btn-secondary" data-edit-sesi="${esc(s.ID_Sesi)}">Edit</button>
                         <button type="button" class="btn btn-sm btn-gold" data-rotate-token="${esc(s.ID_Sesi)}" title="Putar Token">Token Baru</button>
+                        <button type="button" class="btn btn-sm btn-soft" style="color:var(--warning-text);" data-reset-sesi="${esc(s.ID_Sesi)}" title="Reset status sesi ke Draft & bersihkan progres peserta agar bisa diedit ulang">Reset</button>
+                        <button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-del-sesi="${esc(s.ID_Sesi)}" title="Hapus Sesi Ujian">Hapus</button>
                       </div>
                     </td>
                   </tr>
@@ -2778,6 +2810,49 @@
       btn.addEventListener('click', () => {
         const s = Store.data.sesiUjian.find(x => x.ID_Sesi === btn.getAttribute('data-edit-sesi'));
         if (s) openSesiModal(s);
+      });
+    });
+    el.querySelectorAll('[data-reset-sesi]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-reset-sesi');
+        const s = Store.data.sesiUjian.find(x => x.ID_Sesi === id);
+        if (!s) return;
+        if (!confirm(`Reset sesi "${s.Nama_Seleksi}" (${id})?\n\n• Status sesi dikembalikan ke Draft agar siap diedit.\n• Status pengerjaan peserta & hasil jawaban pada sesi ini akan dibersihkan.`)) return;
+
+        s.Status_Sesi = 'Draft';
+        s.Waktu_Selesai = '';
+        (Store.data.peserta || []).forEach(p => {
+          if (p.ID_Sesi === id) {
+            p.Status_Ujian = 'Belum Mulai';
+            p.Waktu_Mulai = '';
+            p.Waktu_Selesai = '';
+            p.Jumlah_Pindah_Tab = 0;
+          }
+        });
+        Store.data.jawabanHasil = (Store.data.jawabanHasil || []).filter(h => h.ID_Sesi !== id);
+        Store.persistData();
+        renderSesiToken();
+        toast(`Sesi ${id} berhasil direset ke Draft dan siap diedit.`, 'warning');
+        const res = await api('resetSesiUjian', { ID_Sesi: id });
+        if (res && !res.success) {
+          toast(res.message || 'Gagal mereset sesi di server.', 'error');
+        }
+      });
+    });
+    el.querySelectorAll('[data-del-sesi]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-del-sesi');
+        const s = Store.data.sesiUjian.find(x => x.ID_Sesi === id);
+        if (!confirm(`Hapus sesi ujian "${s ? s.Nama_Seleksi : id}" (${id})?`)) return;
+
+        Store.data.sesiUjian = (Store.data.sesiUjian || []).filter(x => x.ID_Sesi !== id);
+        Store.persistData();
+        renderSesiToken();
+        toast(`Sesi ${id} dihapus.`, 'warning');
+        const res = await api('hapusSesiUjian', { ID_Sesi: id });
+        if (res && !res.success) {
+          toast(res.message || 'Gagal menghapus sesi di server.', 'error');
+        }
       });
     });
   }
@@ -4013,6 +4088,7 @@
     st.soal = boot.soal || [];
     st.sudahSubmit = !!boot.sudahSubmit;
     st.waktuSubmit = boot.waktuSubmit || '';
+    st.hasilRingkas = boot.hasilRingkas || null;
     st.broadcast = boot.broadcast || '';
     st.tabCount = Number(boot.peserta.Jumlah_Pindah_Tab) || 0;
     st.activeIdx = 0;
@@ -4095,6 +4171,38 @@
     const st = Store.cbtState;
 
     if (st.sudahSubmit) {
+      const hr = st.hasilRingkas || {};
+      const skorPg = hr.Skor_PG_Otomatis !== undefined ? Number(hr.Skor_PG_Otomatis) : null;
+      const nilaiAkhir = hr.Nilai_Akhir !== undefined ? Number(hr.Nilai_Akhir) : skorPg;
+      const pgGrade = Number(hr.Passing_Grade || (st.sesi && st.sesi.Passing_Grade) || 75);
+      const statusKel = hr.Status_Kelulusan || '';
+      const adaKasus = !!hr.Ada_Soal_Kasus || statusKel === 'MENUNGGU_KOREKSI';
+
+      let statusBadgeHtml = '';
+      if (statusKel === 'LULUS') {
+        statusBadgeHtml = `<span class="badge" style="background:#DCFCE7; color:#166534; font-weight:700;">LULUS PASSING GRADE (&ge; ${pgGrade})</span>`;
+      } else if (statusKel === 'TIDAK_LULUS') {
+        statusBadgeHtml = `<span class="badge" style="background:#FEE2E2; color:#991B1B; font-weight:700;">BELUM MEMENUHI PASSING GRADE (&lt; ${pgGrade})</span>`;
+      } else if (adaKasus) {
+        statusBadgeHtml = `<span class="badge" style="background:#FEF3C7; color:#92400E; font-weight:700;">MENUNGGU KOREKSI STUDI KASUS</span>`;
+      }
+
+      const scoreBoxHtml = (nilaiAkhir !== null) ? `
+        <div style="padding:20px; border-radius:14px; background:linear-gradient(135deg, #0F2942 0%, #0F5132 100%); color:#FFFFFF; text-align:center;" class="flex flex-col items-center gap-2">
+          <div class="text-xs" style="color:rgba(255,255,255,0.78); letter-spacing:0.6px; text-transform:uppercase; font-weight:600;">
+            Nilai Akhir Ujian CBT (Pilihan Ganda)
+          </div>
+          <div class="font-heading font-bold" style="font-size:44px; line-height:1.1; color:#FDE68A;">
+            ${nilaiAkhir.toFixed(1)}
+          </div>
+          ${statusBadgeHtml}
+          <div class="flex flex-wrap justify-center gap-4 mt-2 text-xs" style="color:rgba(255,255,255,0.88);">
+            ${hr.Total_PG ? `<span>Jawaban Benar: <b>${hr.Benar_PG || 0} / ${hr.Total_PG} Soal</b></span>` : ''}
+            <span>Passing Grade: <b>${pgGrade}</b></span>
+          </div>
+        </div>
+      ` : '';
+
       root.innerHTML = `
         <header class="cbt-header">
           <div class="flex items-center gap-2 font-heading font-bold">CAT-Posbakum PTUN — Bukti Pengumpulan Ujian</div>
@@ -4104,7 +4212,8 @@
           <div class="card text-center flex flex-col gap-3" style="padding:36px;">
             <span class="material-symbols-outlined" style="font-size:54px; color:var(--success-solid);">verified</span>
             <h1 class="text-xl font-bold text-navy">Jawaban Ujian Berhasil Dikumpulkan</h1>
-            <p class="text-sm text-muted">Seluruh jawaban Pilihan Ganda dan Naskah Studi Kasus Anda telah tersimpan di server Panitia Seleksi PTUN.</p>
+            <p class="text-sm text-muted">Seluruh jawaban Pilihan Ganda Anda telah tersimpan dan dinilai otomatis oleh sistem Panitia Seleksi PTUN.</p>
+            ${scoreBoxHtml}
             <div style="padding:14px; border-radius:12px; background:var(--surface-low); text-align:left;" class="flex flex-col gap-2 text-xs">
               <div class="flex justify-between"><span>Nama Peserta:</span><b>${esc(st.peserta.Nama_Lengkap)}</b></div>
               <div class="flex justify-between"><span>Kode Peserta / LPBH:</span><b>${esc(st.peserta.Kode_Login)} • ${esc(st.peserta.Asal_LPBH)}</b></div>
@@ -4352,29 +4461,44 @@
 
     if (st.timerId) clearInterval(st.timerId);
 
-    // Jika mode simulasi lokal, hitung auto-grading PG langsung agar muncul di dashboard Admin
+    // Jika mode simulasi lokal, hitung auto-grading PG langsung agar muncul di dashboard Admin & layar hasil
+    let localReceipt = null;
     if (!isLiveMode()) {
       const db = Store.data;
       let totalB = 0;
       let benarB = 0;
+      let totalPg = 0;
+      let benarPg = 0;
       let hasKasus = false;
-      db.bankSoal.filter(q => String(q.Status_Aktif) !== 'FALSE').forEach(q => {
+      const sesiPg = Number((st.sesi && st.sesi.Passing_Grade) || 75);
+      db.bankSoal.filter(q => {
+        if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return false;
         const jns = db.masterJenis.find(j => j.ID_Jenis === q.ID_Jenis_Soal) || {};
+        if (jns.Tipe_Penilaian === 'RUBRIK_MANUAL') return false;
+        if (jns.ID_Sesi && String(jns.ID_Sesi).trim() !== '') {
+          return String(jns.ID_Sesi).trim() === String(st.sesi.ID_Sesi).trim();
+        }
+        return true;
+      }).forEach(q => {
         const b = Number(q.Bobot_Nilai) || 20;
-        if (jns.Tipe_Penilaian === 'RUBRIK_MANUAL') hasKasus = true;
-        else {
-          totalB += b;
-          if (String(st.jawabanPg[q.ID_Soal] || '').toUpperCase() === String(q.Kunci_Jawaban || '').toUpperCase()) benarB += b;
+        totalPg++;
+        totalB += b;
+        if (String(st.jawabanPg[q.ID_Soal] || '').toUpperCase() === String(q.Kunci_Jawaban || '').toUpperCase()) {
+          benarB += b;
+          benarPg++;
         }
       });
       const skorPg = totalB > 0 ? Math.round((benarB / totalB) * 1000) / 10 : 0;
+      const nilaiAkhir = skorPg;
+      const statusKel = skorPg >= sesiPg ? 'LULUS' : 'TIDAK_LULUS';
       const now = new Date().toISOString();
       const pstRef = db.peserta.find(p => p.ID_Peserta === st.peserta.ID_Peserta);
       if (pstRef) { pstRef.Status_Ujian = 'Selesai'; pstRef.Waktu_Selesai = now; pstRef.Jumlah_Pindah_Tab = st.tabCount; }
 
+      const idHasil = 'HSL-' + Date.now().toString().slice(-5);
       db.jawabanHasil = db.jawabanHasil.filter(h => !(h.ID_Peserta === st.peserta.ID_Peserta && h.ID_Sesi === st.sesi.ID_Sesi));
       db.jawabanHasil.unshift({
-        ID_Hasil: 'HSL-' + Date.now().toString().slice(-5),
+        ID_Hasil: idHasil,
         ID_Peserta: st.peserta.ID_Peserta,
         ID_Sesi: st.sesi.ID_Sesi,
         Snapshot_Urutan_Soal_JSON: JSON.stringify(st.soal.map(s => s.ID_Soal)),
@@ -4383,13 +4507,24 @@
         Skor_PG_Otomatis: skorPg,
         Skor_Kasus_Manual: '',
         Detail_Rubrik_JSON: '{}',
-        Nilai_Akhir: hasKasus ? Math.round(skorPg * 0.6 * 10) / 10 : skorPg,
-        Status_Kelulusan: hasKasus ? 'MENUNGGU_KOREKSI' : (skorPg >= 75 ? 'LULUS' : 'TIDAK_LULUS'),
+        Nilai_Akhir: nilaiAkhir,
+        Status_Kelulusan: statusKel,
         Catatan_Penguji: '',
         Korektor_ID: '',
         Waktu_Submit: now
       });
       Store.persistData();
+      localReceipt = {
+        ID_Hasil: idHasil,
+        Waktu_Submit: now,
+        Skor_PG_Otomatis: skorPg,
+        Nilai_Akhir: nilaiAkhir,
+        Status_Kelulusan: statusKel,
+        Passing_Grade: sesiPg,
+        Benar_PG: benarPg,
+        Total_PG: totalPg,
+        Ada_Soal_Kasus: hasKasus
+      };
     }
 
     const res = await api('kumpulkanUjian', {
@@ -4400,7 +4535,8 @@
 
     if (res && res.success) {
       st.sudahSubmit = true;
-      st.waktuSubmit = (res.receipt && res.receipt.Waktu_Submit) || new Date().toISOString();
+      st.hasilRingkas = res.receipt || localReceipt || null;
+      st.waktuSubmit = (st.hasilRingkas && st.hasilRingkas.Waktu_Submit) || new Date().toISOString();
       localStorage.removeItem(`${STORAGE_NS}cbt_${st.peserta.ID_Peserta}_${st.sesi.ID_Sesi}`);
       renderCbtShell();
       toast('Jawaban ujian berhasil dikumpulkan!', 'success');
