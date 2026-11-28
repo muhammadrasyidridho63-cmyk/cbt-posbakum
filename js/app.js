@@ -1022,10 +1022,18 @@
     const hdrName = document.getElementById('hdr-user-name');
     const hdrRole = document.getElementById('hdr-user-role');
     const hdrAvatar = document.getElementById('hdr-user-avatar');
+    const sbName = document.getElementById('sb-user-name');
+    const sbRole = document.getElementById('sb-user-role');
+    const sbAvatar = document.getElementById('sb-user-avatar');
+    const roleLabel = role === 'ADMIN_PANITIA' ? 'Admin Panitia' : (role === 'PENGUJI' ? 'Tim Penguji' : 'PPK / Pimpinan');
+
     if (hdrInst) hdrInst.textContent = inst;
     if (hdrName) hdrName.textContent = Store.session.nama || 'Aparatur PTUN';
     if (hdrRole) hdrRole.textContent = role.replace('_', ' ');
     if (hdrAvatar) hdrAvatar.textContent = initials(Store.session.nama);
+    if (sbName) sbName.textContent = Store.session.nama || 'Aparatur PTUN';
+    if (sbRole) sbRole.textContent = roleLabel;
+    if (sbAvatar) sbAvatar.textContent = initials(Store.session.nama);
     applyFooterSettings();
     updateNavBadges();
   }
@@ -1194,183 +1202,180 @@
     }));
 
     el.innerHTML = `
-      <div class="grid-dashboard">
-        <!-- KOLOM UTAMA 70% -->
-        <div class="flex flex-col gap-5">
-          <!-- 1. Hero Banner -->
-          <div class="hero-banner">
-            <div style="max-width:560px;">
-              <span class="pill-judicial mb-2">
-                <span class="material-symbols-outlined" style="font-size:15px;">verified</span>
-                PERMA NO. 1 TAHUN 2014 • T.A. ${esc(activeSesi.Tahun_Anggaran || '2026')}
-              </span>
-              <h1 class="text-xl font-bold mt-2" style="color:#FFFFFF;">Selamat Datang, ${esc(Store.session.nama)}</h1>
-              <p class="text-xs mt-2" style="color:rgba(255,255,255,0.85); line-height:1.6;">
-                Portal Evaluasi &amp; Seleksi Terbuka Calon Penyedia Layanan Posbakum ${esc(db.pengaturan.NAMA_INSTANSI || 'PTUN')}. Pantau integritas pengerjaan, validasi bank soal KTUN, dan terbitkan Berita Acara secara akuntabel.
-              </p>
-              <div class="flex flex-wrap gap-2 mt-4">
-                ${role === 'ADMIN_PANITIA' ? `
-                  <button type="button" class="btn" style="background:#FFFFFF; color:var(--primary-container);" data-go="sesi-token">
-                    <span class="material-symbols-outlined" style="font-size:18px;">key</span> Kelola Sesi &amp; Token
-                  </button>` : ''}
-                <button type="button" class="btn" style="background:rgba(255,255,255,0.16); color:#FFFFFF; border:1px solid rgba(255,255,255,0.28);" data-go="laporan-ba">
-                  <span class="material-symbols-outlined" style="font-size:18px;">description</span> Lihat Peringkat &amp; Berita Acara
-                </button>
-              </div>
-            </div>
-
-            <div class="flex flex-col gap-3">
-              <div class="glass-widget">
-                <span class="material-symbols-outlined" style="font-size:26px; color:var(--gold-bright);">key</span>
-                <div>
-                  <div class="code-token text-lg" style="color:#FFFFFF;">${esc(activeSesi.Token_Ujian || 'BELUM-AKTIF')}</div>
-                  <div class="text-xs" style="color:rgba(255,255,255,0.8);">Token Sesi Aktif (${esc(activeSesi.Durasi_Menit || 90)} Menit)</div>
-                </div>
-              </div>
-              <div class="glass-widget">
-                <span class="material-symbols-outlined" style="font-size:26px; color:var(--primary-fixed);">workspace_premium</span>
-                <div>
-                  <div class="font-heading font-bold text-lg" style="color:#FFFFFF;">${passPct}% Lulus</div>
-                  <div class="text-xs" style="color:rgba(255,255,255,0.8);">Ambang Passing Grade: ${esc(activeSesi.Passing_Grade || 75)}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. Empat Kartu Aksi Cepat (Quick Actions) -->
-          <div class="grid-4">
-            <div class="qa-card qa-blue">
-              <div>
-                <div class="qa-icon" style="background:var(--info-bg); color:var(--info-text);">
-                  <span class="material-symbols-outlined">cloud_upload</span>
-                </div>
-                <div class="font-heading font-bold text-sm text-navy">Import Soal CSV</div>
-                <p class="text-xs text-muted mt-1">Unggah bank soal massal materi KTUN &amp; Hukum Acara via file .csv.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-info w-full" data-go="${canEdit ? 'bank-soal' : 'laporan-ba'}">
-                <span>${canEdit ? 'Buka Bank Soal' : 'Lihat Rekap'}</span>
-                <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
-              </button>
-            </div>
-
-            <div class="qa-card qa-green">
-              <div>
-                <div class="qa-icon" style="background:var(--success-bg); color:var(--success-text);">
-                  <span class="material-symbols-outlined">sensors</span>
-                </div>
-                <div class="font-heading font-bold text-sm text-navy">Monitor Ujian Live</div>
-                <p class="text-xs text-muted mt-1">Pantau progres soal, sisa waktu, dan deteksi pindah tab langsung.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-success w-full" data-go="${canEdit ? 'monitor-live' : 'laporan-ba'}">
-                <span>${canEdit ? 'Buka Monitor' : 'Status Seleksi'}</span>
-                <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
-              </button>
-            </div>
-
-            <div class="qa-card qa-slate">
-              <div>
-                <div class="qa-icon" style="background:var(--surface-container); color:var(--navy);">
-                  <span class="material-symbols-outlined">key</span>
-                </div>
-                <div class="font-heading font-bold text-sm text-navy">Sesi &amp; Token Ujian</div>
-                <p class="text-xs text-muted mt-1">Atur jadwal sesi, durasi, passing grade, reset sesi, dan rotasi token.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-navy w-full" data-go="${role === 'ADMIN_PANITIA' ? 'sesi-token' : 'laporan-ba'}">
-                <span>${role === 'ADMIN_PANITIA' ? 'Kelola Sesi' : 'Rincian Skor'}</span>
-                <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
-              </button>
-            </div>
-
-            <div class="qa-card qa-gold">
-              <div>
-                <div class="qa-icon" style="background:var(--warning-bg); color:var(--warning-text);">
-                  <span class="material-symbols-outlined">verified</span>
-                </div>
-                <div class="font-heading font-bold text-sm text-navy">Berita Acara PDF</div>
-                <p class="text-xs text-muted mt-1">Tabel peringkat kandidat LPBH, ekspor CSV, &amp; cetak PDF ber-QR.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-gold w-full" data-go="laporan-ba">
-                <span>Lihat Laporan</span>
-                <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
+      <div class="flex flex-col gap-5">
+        <!-- 1. Hero Banner Full-Width Presisi -->
+        <div class="hero-banner">
+          <div style="max-width:620px;">
+            <span class="pill-judicial mb-2">
+              <span class="material-symbols-outlined" style="font-size:15px;">verified</span>
+              T.A. ${esc(activeSesi.Tahun_Anggaran || '2026')} • ${esc(db.pengaturan.NAMA_INSTANSI || 'PTUN')}
+            </span>
+            <h1 class="text-xl font-bold mt-2" style="color:#FFFFFF;">Selamat Datang, ${esc(Store.session.nama)}</h1>
+            <p class="text-xs mt-2" style="color:rgba(255,255,255,0.85); line-height:1.6;">
+              Portal Evaluasi &amp; Seleksi Terbuka Calon Penyedia Layanan Posbakum. Pantau integritas pengerjaan, kelola bank soal Pilihan Ganda, dan terbitkan Berita Acara secara akuntabel.
+            </p>
+            <div class="flex flex-wrap gap-2 mt-4">
+              ${role === 'ADMIN_PANITIA' ? `
+                <button type="button" class="btn" style="background:#FFFFFF; color:var(--primary-container);" data-go="sesi-token">
+                  <span class="material-symbols-outlined" style="font-size:18px;">key</span> Kelola Sesi &amp; Token
+                </button>` : ''}
+              <button type="button" class="btn" style="background:rgba(255,255,255,0.16); color:#FFFFFF; border:1px solid rgba(255,255,255,0.28);" data-go="laporan-ba">
+                <span class="material-symbols-outlined" style="font-size:18px;">description</span> Lihat Peringkat &amp; Berita Acara
               </button>
             </div>
           </div>
 
-          <!-- 3. Empat Kartu KPI (Performance Overview) -->
-          <div class="grid-4">
-            <div class="card">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-semibold text-muted">Total Bank Soal</span>
-                <span class="material-symbols-outlined text-emerald">quiz</span>
+          <div class="flex flex-col gap-3" style="min-width:250px;">
+            <div class="glass-widget">
+              <span class="material-symbols-outlined" style="font-size:26px; color:var(--gold-bright);">key</span>
+              <div>
+                <div class="code-token text-lg" style="color:#FFFFFF;">${esc(activeSesi.Token_Ujian || 'BELUM-AKTIF')}</div>
+                <div class="text-xs" style="color:rgba(255,255,255,0.8);">Token Sesi Aktif (${esc(activeSesi.Durasi_Menit || 90)} Menit)</div>
               </div>
-              <div class="text-2xl font-bold text-navy font-heading">${totalSoal} <span class="text-xs text-muted font-semibold">Butir</span></div>
-              <div class="mt-2"><span class="badge badge-success">${db.masterJenis.length} Jenis Soal Aktif</span></div>
             </div>
-
-            <div class="card">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-semibold text-muted">Rata-Rata Nilai</span>
-                <span class="material-symbols-outlined text-emerald">analytics</span>
+            <div class="glass-widget">
+              <span class="material-symbols-outlined" style="font-size:26px; color:var(--primary-fixed);">workspace_premium</span>
+              <div>
+                <div class="font-heading font-bold text-lg" style="color:#FFFFFF;">${passPct}% Lulus</div>
+                <div class="text-xs" style="color:rgba(255,255,255,0.8);">Ambang Passing Grade: ${esc(activeSesi.Passing_Grade || 75)}</div>
               </div>
-              <div class="text-2xl font-bold text-navy font-heading">${avgScore} <span class="text-xs text-muted font-semibold">/ 100</span></div>
-              <div class="mt-2"><span class="badge badge-info">Standar PG: ${esc(activeSesi.Passing_Grade || 75)}</span></div>
-            </div>
-
-            <div class="card">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-semibold text-muted">Memenuhi Passing Grade</span>
-                <span class="material-symbols-outlined" style="color:var(--info-solid);">how_to_reg</span>
-              </div>
-              <div class="text-2xl font-bold text-navy font-heading">${lulusCount} <span class="text-xs text-muted font-semibold">/ ${hasil.length} Submit</span></div>
-              <div class="mt-2"><span class="badge badge-success">${passPct}% Rasio Lulus</span></div>
-            </div>
-
-            <div class="card">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-semibold text-muted">LPBH Berpartisipasi</span>
-                <span class="material-symbols-outlined" style="color:var(--gold);">balance</span>
-              </div>
-              <div class="text-2xl font-bold text-navy font-heading">${lpbhSet.size} <span class="text-xs text-muted font-semibold">Lembaga</span></div>
-              <div class="mt-2"><span class="badge badge-warning">${db.peserta.length} Calon Petugas</span></div>
             </div>
           </div>
+        </div>
 
-          <!-- 4. Baris Grafik Analitik Ganda -->
-          <div class="grid-2">
-            <!-- Grafik Perbandingan Skor LPBH -->
-            <div class="card flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-3">
-                <div>
-                  <h2 class="text-sm font-bold text-navy">Perbandingan Rata-Rata Skor LPBH</h2>
-                  <p class="text-xs text-muted">Akumulasi nilai objektif &amp; rubrik studi kasus per lembaga</p>
-                </div>
-                <span class="badge badge-neutral">Passing Grade: ${esc(activeSesi.Passing_Grade || 75)}</span>
+        <!-- 2. Empat Kartu Aksi Cepat (Grid 4 Presisi) -->
+        <div class="grid-4">
+          <div class="qa-card qa-blue">
+            <div>
+              <div class="qa-icon" style="background:var(--info-bg); color:var(--info-text);">
+                <span class="material-symbols-outlined">cloud_upload</span>
               </div>
-              ${renderSvgBarChart(lpbhEntries, Number(activeSesi.Passing_Grade) || 75)}
+              <div class="font-heading font-bold text-sm text-navy">Import Soal CSV</div>
+              <p class="text-xs text-muted mt-1">Unggah bank soal pilihan ganda massal via file .csv.</p>
             </div>
-
-            <!-- Grafik Donat Distribusi Materi -->
-            <div class="card flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-3">
-                <div>
-                  <h2 class="text-sm font-bold text-navy">Komposisi Kompetensi Bank Soal</h2>
-                  <p class="text-xs text-muted">Sebaran materi Hukum Acara PTUN &amp; Objek KTUN</p>
-                </div>
-                <span class="badge badge-success">${totalSoal} Soal</span>
-              </div>
-              ${renderSvgDonutChart(katEntries, totalSoal)}
-            </div>
+            <button type="button" class="btn btn-sm btn-info w-full" data-go="${canEdit ? 'bank-soal' : 'laporan-ba'}">
+              <span>${canEdit ? 'Buka Bank Soal' : 'Lihat Rekap'}</span>
+              <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
+            </button>
           </div>
 
-          <!-- 5. Tabel Hasil Ujian Terbaru -->
+          <div class="qa-card qa-green">
+            <div>
+              <div class="qa-icon" style="background:var(--success-bg); color:var(--success-text);">
+                <span class="material-symbols-outlined">sensors</span>
+              </div>
+              <div class="font-heading font-bold text-sm text-navy">Monitor Ujian Live</div>
+              <p class="text-xs text-muted mt-1">Pantau progres soal, sisa waktu, dan integritas layar langsung.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-success w-full" data-go="${canEdit ? 'monitor-live' : 'laporan-ba'}">
+              <span>${canEdit ? 'Buka Monitor' : 'Status Seleksi'}</span>
+              <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
+            </button>
+          </div>
+
+          <div class="qa-card qa-slate">
+            <div>
+              <div class="qa-icon" style="background:var(--surface-container); color:var(--navy);">
+                <span class="material-symbols-outlined">key</span>
+              </div>
+              <div class="font-heading font-bold text-sm text-navy">Sesi &amp; Token Ujian</div>
+              <p class="text-xs text-muted mt-1">Atur jadwal sesi, durasi, passing grade, reset, &amp; token.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-navy w-full" data-go="${role === 'ADMIN_PANITIA' ? 'sesi-token' : 'laporan-ba'}">
+              <span>${role === 'ADMIN_PANITIA' ? 'Kelola Sesi' : 'Rincian Skor'}</span>
+              <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
+            </button>
+          </div>
+
+          <div class="qa-card qa-gold">
+            <div>
+              <div class="qa-icon" style="background:var(--warning-bg); color:var(--warning-text);">
+                <span class="material-symbols-outlined">verified</span>
+              </div>
+              <div class="font-heading font-bold text-sm text-navy">Berita Acara PDF</div>
+              <p class="text-xs text-muted mt-1">Tabel peringkat kandidat LPBH, ekspor CSV, &amp; cetak PDF ber-QR.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-gold w-full" data-go="laporan-ba">
+              <span>Lihat Laporan</span>
+              <span class="material-symbols-outlined" style="font-size:15px;">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Empat Kartu KPI (Grid 4 Presisi) -->
+        <div class="grid-4">
+          <div class="card">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-muted">Total Bank Soal</span>
+              <span class="material-symbols-outlined text-emerald">quiz</span>
+            </div>
+            <div class="text-2xl font-bold text-navy font-heading">${totalSoal} <span class="text-xs text-muted font-semibold">Butir</span></div>
+            <div class="mt-2"><span class="badge badge-success">${db.masterJenis.length} Kode Soal Aktif</span></div>
+          </div>
+
+          <div class="card">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-muted">Rata-Rata Nilai</span>
+              <span class="material-symbols-outlined text-emerald">analytics</span>
+            </div>
+            <div class="text-2xl font-bold text-navy font-heading">${avgScore} <span class="text-xs text-muted font-semibold">/ 100</span></div>
+            <div class="mt-2"><span class="badge badge-info">Standar PG: ${esc(activeSesi.Passing_Grade || 75)}</span></div>
+          </div>
+
+          <div class="card">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-muted">Memenuhi Passing Grade</span>
+              <span class="material-symbols-outlined" style="color:var(--info-solid);">how_to_reg</span>
+            </div>
+            <div class="text-2xl font-bold text-navy font-heading">${lulusCount} <span class="text-xs text-muted font-semibold">/ ${hasil.length} Submit</span></div>
+            <div class="mt-2"><span class="badge badge-success">${passPct}% Rasio Lulus</span></div>
+          </div>
+
+          <div class="card">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-muted">LPBH Berpartisipasi</span>
+              <span class="material-symbols-outlined" style="color:var(--gold);">balance</span>
+            </div>
+            <div class="text-2xl font-bold text-navy font-heading">${lpbhSet.size} <span class="text-xs text-muted font-semibold">Lembaga</span></div>
+            <div class="mt-2"><span class="badge badge-warning">${db.peserta.length} Calon Petugas</span></div>
+          </div>
+        </div>
+
+        <!-- 4. Baris Grafik Analitik Ganda (Grid 2 Presisi) -->
+        <div class="grid-2">
+          <div class="card flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-navy">Perbandingan Rata-Rata Skor LPBH</h2>
+                <p class="text-xs text-muted">Akumulasi nilai Pilihan Ganda otomatis per lembaga</p>
+              </div>
+              <span class="badge badge-neutral">Passing Grade: ${esc(activeSesi.Passing_Grade || 75)}</span>
+            </div>
+            ${renderSvgBarChart(lpbhEntries, Number(activeSesi.Passing_Grade) || 75)}
+          </div>
+
+          <div class="card flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-navy">Komposisi Kompetensi Bank Soal</h2>
+                <p class="text-xs text-muted">Sebaran materi Hukum Acara PTUN &amp; Objek KTUN</p>
+              </div>
+              <span class="badge badge-success">${totalSoal} Soal</span>
+            </div>
+            ${renderSvgDonutChart(katEntries, totalSoal)}
+          </div>
+        </div>
+
+        <!-- 5. Baris Bawah Presisi: Rekap Hasil Terbaru (65%) + Jadwal Sesi Ujian (35%) -->
+        <div class="grid-split-65-35">
           <div class="card">
             <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
               <div>
                 <h2 class="text-sm font-bold text-navy">Rekapitulasi Hasil Ujian Peserta Terbaru</h2>
-                <p class="text-xs text-muted">Ringkasan otomatis nilai Pilihan Ganda, Studi Kasus, dan Integritas Layar</p>
+                <p class="text-xs text-muted">Ringkasan nilai Pilihan Ganda otomatis dan status kelulusan</p>
               </div>
               <button type="button" class="btn btn-sm btn-secondary" data-go="laporan-ba">
-                <span class="material-symbols-outlined" style="font-size:16px;">open_in_new</span> Buka Peringkat Lengkap
+                <span class="material-symbols-outlined" style="font-size:16px;">open_in_new</span> Peringkat Lengkap
               </button>
             </div>
             <div class="table-wrap">
@@ -1380,8 +1385,6 @@
                     <th>Kode Peserta</th>
                     <th>Nama Kandidat</th>
                     <th>Asal LPBH</th>
-                    <th class="text-center">Skor PG</th>
-                    <th class="text-center">Skor Kasus</th>
                     <th class="text-center">Nilai Akhir</th>
                     <th class="text-right">Status</th>
                   </tr>
@@ -1397,47 +1400,16 @@
                           <div class="text-xs text-muted">${esc(p.Jabatan_Peran || 'Advokat')}</div>
                         </td>
                         <td>${esc(p.Asal_LPBH || '-')}</td>
-                        <td class="text-center font-semibold">${esc(h.Skor_PG_Otomatis)}</td>
-                        <td class="text-center">${h.Skor_Kasus_Manual !== '' ? `<span class="font-semibold">${esc(h.Skor_Kasus_Manual)}</span>` : '<span class="badge badge-warning">Menunggu</span>'}</td>
                         <td class="text-center font-bold text-navy">${esc(h.Nilai_Akhir)}</td>
                         <td class="text-right">${renderKelulusanBadge(h.Status_Kelulusan)}</td>
                       </tr>
                     `;
-                  }).join('') || '<tr><td colspan="7" class="text-center text-muted">Belum ada peserta yang mengumpulkan jawaban.</td></tr>'}
+                  }).join('') || '<tr><td colspan="5" class="text-center text-muted">Belum ada peserta yang mengumpulkan jawaban.</td></tr>'}
                 </tbody>
               </table>
             </div>
           </div>
-        </div>
 
-        <!-- PANEL KANAN 30% -->
-        <div class="flex flex-col gap-5">
-          <!-- Widget Otoritas Pengguna & Progres Koreksi -->
-          <div class="card flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-muted" style="text-transform:uppercase; letter-spacing:0.5px;">Otoritas Sesi Aktif</span>
-              <span class="badge badge-success">Terverifikasi HMAC</span>
-            </div>
-            <div class="flex items-center gap-3">
-              <div class="avatar-circle" style="width:46px; height:46px; font-size:16px;">${initials(Store.session.nama)}</div>
-              <div style="min-width:0;">
-                <div class="font-heading font-bold text-sm text-navy">${esc(Store.session.nama)}</div>
-                <div class="text-xs text-muted">${esc((Store.session.meta && Store.session.meta.nip) || Store.session.role)}</div>
-                <div class="text-xs font-semibold text-emerald mt-1">Peran: ${esc(Store.session.role)}</div>
-              </div>
-            </div>
-            <div class="mt-2 pt-3" style="border-top:1px solid var(--border-subtle);">
-              <div class="flex items-center justify-between text-xs mb-1">
-                <span class="text-muted">Progres Penilaian Studi Kasus</span>
-                <span class="font-bold text-navy">${gradedPct}% (${gradedCount}/${hasil.length})</span>
-              </div>
-              <div style="height:8px; border-radius:99px; background:var(--surface-container); overflow:hidden;">
-                <div style="height:100%; width:${gradedPct}%; background:var(--primary-container); border-radius:99px;"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Widget Jadwal Sesi Ujian -->
           <div class="card flex flex-col gap-3">
             <div class="flex items-center justify-between">
               <div>
@@ -1455,19 +1427,8 @@
                   </div>
                   <span class="badge ${s.Status_Sesi === 'Aktif' ? 'badge-success' : (s.Status_Sesi === 'Draft' ? 'badge-warning' : 'badge-neutral')}">${esc(s.Status_Sesi.toUpperCase())}</span>
                 </div>
-              `).join('')}
+              `).join('') || '<div class="text-xs text-muted text-center">Belum ada sesi ujian.</div>'}
             </div>
-          </div>
-
-          <!-- Widget Pengumuman Panitia -->
-          <div class="card flex flex-col gap-2" style="background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%);">
-            <div class="flex items-center gap-2">
-              <span class="material-symbols-outlined" style="color:var(--gold);">campaign</span>
-              <h3 class="text-sm font-bold text-navy">Maklumat &amp; Pengumuman Panitia</h3>
-            </div>
-            <p class="text-xs text-muted" style="line-height:1.6;">
-              ${esc(db.pengaturan.PENGUMUMAN_AKTIF || 'Seleksi Posbakum dilaksanakan secara objektif dan transparan sesuai PERMA No. 1 Tahun 2014.')}
-            </p>
           </div>
         </div>
       </div>
@@ -4581,8 +4542,9 @@
   // ==========================================================================
   // 19. MODAL HELPER, VERIFIKASI QR PUBLIK, KONEKSI URL GAS & DOWNLOAD
   // ==========================================================================
-  function openEditProfilModal() {
+  function openEditProfilModal(mode = 'profil') {
     if (!Store.session) return;
+    const isPasswordMode = mode === 'password';
     const sess = Store.session;
     const meta = sess.meta || {};
     const curUser = (Store.data && Store.data.penggunaInternal || []).find(u => u.ID_User === sess.uid) || {};
@@ -4591,21 +4553,37 @@
     const email = curUser.Email || meta.email || '';
 
     showModal(`
-      <div class="modal-box" style="max-width:520px;">
+      <div class="modal-box" style="max-width:480px;">
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h2 class="text-lg font-bold text-navy">Edit Profil &amp; Ubah Password</h2>
-            <p class="text-xs text-muted">ID: <b>${esc(sess.uid)}</b> • Role: <span class="badge badge-info">${esc(sess.role)}</span></p>
+            <h2 class="text-lg font-bold text-navy">${isPasswordMode ? 'Edit Password' : 'Edit Profil'}</h2>
+            <p class="text-xs text-muted">ID: <b>${esc(sess.uid)}</b> • <span class="badge badge-info">${esc(sess.role)}</span></p>
           </div>
           <button type="button" data-close-modal class="btn btn-sm btn-soft">✕</button>
         </div>
 
         <form id="form-edit-profil-mandiri" class="flex flex-col gap-3">
-          <div class="form-group">
-            <label class="form-label">Nama Lengkap &amp; Gelar</label>
-            <input type="text" name="Nama_Lengkap" class="form-control" value="${esc(nama)}" required />
-          </div>
-          <div class="grid-2">
+          ${isPasswordMode ? `
+            <input type="hidden" name="Nama_Lengkap" value="${esc(nama)}" />
+            <input type="hidden" name="NIP_Jabatan" value="${esc(nip)}" />
+            <input type="hidden" name="Email" value="${esc(email)}" />
+            <div class="form-group">
+              <label class="form-label">Kata Sandi Saat Ini</label>
+              <input type="password" name="Password_Lama" class="form-control" placeholder="Masukkan kata sandi lama..." autocomplete="current-password" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Kata Sandi Baru</label>
+              <input type="password" name="Password_Baru" class="form-control" placeholder="Minimal 6 karakter" minlength="6" autocomplete="new-password" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Konfirmasi Kata Sandi Baru</label>
+              <input type="password" name="Password_Konfirmasi" class="form-control" placeholder="Ulangi kata sandi baru" minlength="6" autocomplete="new-password" required />
+            </div>
+          ` : `
+            <div class="form-group">
+              <label class="form-label">Nama Lengkap &amp; Gelar</label>
+              <input type="text" name="Nama_Lengkap" class="form-control" value="${esc(nama)}" required />
+            </div>
             <div class="form-group">
               <label class="form-label">NIP / Jabatan</label>
               <input type="text" name="NIP_Jabatan" class="form-control code-token" value="${esc(nip)}" />
@@ -4614,32 +4592,11 @@
               <label class="form-label">Email Dinas (Login)</label>
               <input type="email" name="Email" class="form-control" value="${esc(email)}" required />
             </div>
-          </div>
-
-          <div style="border-top:1px solid var(--border-subtle); padding-top:12px; margin-top:4px;">
-            <div class="font-heading font-bold text-xs text-navy mb-2">UBAH KATA SANDI (OPSIONAL)</div>
-            <p class="text-xs text-muted mb-3">Kosongkan kolom kata sandi di bawah jika hanya ingin mengubah data profil.</p>
-            <div class="flex flex-col gap-3">
-              <div class="form-group">
-                <label class="form-label">Kata Sandi Saat Ini</label>
-                <input type="password" name="Password_Lama" class="form-control" placeholder="Masukkan kata sandi lama..." autocomplete="current-password" />
-              </div>
-              <div class="grid-2">
-                <div class="form-group">
-                  <label class="form-label">Kata Sandi Baru</label>
-                  <input type="password" name="Password_Baru" class="form-control" placeholder="Min. 6 karakter" minlength="6" autocomplete="new-password" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label">Konfirmasi Sandi Baru</label>
-                  <input type="password" name="Password_Konfirmasi" class="form-control" placeholder="Ulangi sandi baru" minlength="6" autocomplete="new-password" />
-                </div>
-              </div>
-            </div>
-          </div>
+          `}
 
           <div class="flex justify-end gap-2 mt-3">
             <button type="button" data-close-modal class="btn btn-secondary">Batal</button>
-            <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+            <button type="submit" class="btn btn-primary">${isPasswordMode ? 'Simpan Password Baru' : 'Simpan Profil'}</button>
           </div>
         </form>
       </div>
@@ -4652,9 +4609,9 @@
       const passBaru = String(fd.get('Password_Baru') || '').trim();
       const passKonf = String(fd.get('Password_Konfirmasi') || '').trim();
 
-      if (passBaru || passKonf) {
+      if (isPasswordMode) {
         if (!passLama) {
-          toast('Masukkan Kata Sandi Saat Ini untuk mengganti kata sandi.', 'error');
+          toast('Masukkan Kata Sandi Saat Ini.', 'error');
           return;
         }
         if (passBaru.length < 6) {
@@ -4677,7 +4634,7 @@
 
       const res = await api('ubahProfilMandiri', payload);
       if (!res || !res.success) {
-        toast((res && res.message) || 'Gagal memperbarui profil.', 'error');
+        toast((res && res.message) || 'Gagal memperbarui akun.', 'error');
         return;
       }
 
@@ -4696,7 +4653,7 @@
       applyRbacSidebar();
       renderCurrentRoute();
       closeModal();
-      toast(res.message || 'Profil & kata sandi berhasil diperbarui!', 'success');
+      toast(res.message || (isPasswordMode ? 'Password berhasil diperbarui!' : 'Profil berhasil diperbarui!'), 'success');
     });
   }
 
@@ -4945,16 +4902,47 @@
       });
     }
 
+    // Menu User Sidebar Bawah Kiri (Edit Profil, Edit Password, Keluar)
+    const userTrigger = document.getElementById('btn-sidebar-user-trigger');
+    const userPopover = document.getElementById('sidebar-user-popover');
+    const closeUserPopover = () => {
+      if (userPopover) userPopover.classList.add('hidden');
+      if (userTrigger) userTrigger.setAttribute('aria-expanded', 'false');
+    };
+    if (userTrigger && userPopover) {
+      userTrigger.addEventListener('click', e => {
+        e.stopPropagation();
+        const isOpen = !userPopover.classList.contains('hidden');
+        userPopover.classList.toggle('hidden', isOpen);
+        userTrigger.setAttribute('aria-expanded', String(!isOpen));
+      });
+      document.addEventListener('click', e => {
+        const wrap = document.getElementById('sidebar-user-menu-wrap');
+        if (wrap && !wrap.contains(e.target)) closeUserPopover();
+      });
+    }
+
+    const btnMenuProfil = document.getElementById('btn-menu-edit-profil');
+    if (btnMenuProfil) {
+      btnMenuProfil.addEventListener('click', () => {
+        closeUserPopover();
+        openEditProfilModal('profil');
+      });
+    }
+    const btnMenuPassword = document.getElementById('btn-menu-edit-password');
+    if (btnMenuPassword) {
+      btnMenuPassword.addEventListener('click', () => {
+        closeUserPopover();
+        openEditProfilModal('password');
+      });
+    }
+
     document.getElementById('btn-logout-internal').addEventListener('click', () => {
+      closeUserPopover();
       Store.clearSession();
       showShell('login');
       toast('Anda telah keluar dari sesi.', 'info');
     });
-
-    const btnEditProfil = document.getElementById('btn-edit-profil-saya');
-    if (btnEditProfil) {
-      btnEditProfil.addEventListener('click', openEditProfilModal);
-    }
 
     const btnConnGas = document.getElementById('btn-connect-gas');
     if (btnConnGas) btnConnGas.addEventListener('click', openConnectGasModal);

@@ -263,18 +263,31 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="statutory-box">
-          <span class="material-symbols-outlined" style="font-size:18px; color:var(--primary-container);">gavel</span>
-          <span>Seleksi Transparan &amp; Akuntabel — Acuan PERMA No. 1 Tahun 2014</span>
+        <div id="sidebar-user-menu-wrap" class="sidebar-user-wrap">
+          <div id="sidebar-user-popover" class="sidebar-user-popover hidden" role="menu">
+            <button type="button" id="btn-menu-edit-profil" class="sidebar-user-menu-item" role="menuitem">
+              <span class="material-symbols-outlined">person_edit</span>
+              <span>Edit Profil</span>
+            </button>
+            <button type="button" id="btn-menu-edit-password" class="sidebar-user-menu-item" role="menuitem">
+              <span class="material-symbols-outlined">lock_reset</span>
+              <span>Edit Password</span>
+            </button>
+            <div class="sidebar-user-divider"></div>
+            <button type="button" id="btn-logout-internal" class="sidebar-user-menu-item danger" role="menuitem">
+              <span class="material-symbols-outlined">logout</span>
+              <span>Keluar</span>
+            </button>
+          </div>
+          <button type="button" id="btn-sidebar-user-trigger" class="sidebar-user-trigger" aria-haspopup="true" aria-expanded="false">
+            <div id="sb-user-avatar" class="avatar-circle" style="width:36px; height:36px; font-size:13px; flex-shrink:0;">PT</div>
+            <div style="min-width:0; flex:1; text-align:left;">
+              <div id="sb-user-name" class="font-heading font-bold text-xs text-navy" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Panitia PTUN</div>
+              <div id="sb-user-role" class="text-xs text-muted" style="font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">ADMIN PANITIA</div>
+            </div>
+            <span class="material-symbols-outlined text-muted" style="font-size:18px; flex-shrink:0;">unfold_more</span>
+          </button>
         </div>
-        <button type="button" id="btn-edit-profil-saya" class="btn btn-sm btn-secondary w-full" style="justify-content:flex-start; gap:10px; padding:9px 12px;">
-          <span class="material-symbols-outlined" style="font-size:18px; color:var(--primary-container);">account_circle</span>
-          <span>Edit Profil &amp; Password</span>
-        </button>
-        <button type="button" id="btn-logout-internal" class="logout-btn">
-          <span class="material-symbols-outlined">logout</span>
-          <span>Keluar Sesi</span>
-        </button>
       </div>
     </aside>
 
