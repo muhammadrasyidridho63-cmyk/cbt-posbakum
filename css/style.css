@@ -124,7 +124,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 /* ==========================================================================
-   1. LOGIN & EXAM TOKEN GATEWAY (Modern Minimalist Dark-Light Split)
+   1. LOGIN & EXAM TOKEN GATEWAY (Corak Peradilan Hijau & Emas — PTUN / MA-RI)
    ========================================================================== */
 .login-wrapper {
   min-height: 100vh;
@@ -132,17 +132,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: #D8D4CD;
+  background: linear-gradient(135deg, #EDF3EF 0%, #E1EBE4 52%, #EFECE2 100%);
 }
 
 .login-card {
   width: 100%;
   max-width: 1040px;
   min-height: 640px;
-  background: #0D1015;
+  background: #07281A;
+  border: 1px solid rgba(200, 157, 40, 0.38);
   border-radius: 22px;
   padding: 10px;
-  box-shadow: 0 28px 70px rgba(10, 14, 20, 0.25);
+  box-shadow: 0 28px 70px rgba(7, 40, 26, 0.28);
   display: grid;
   grid-template-columns: 44% 56%;
   gap: 0;
@@ -153,8 +154,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: relative;
   padding: 40px 34px;
   background:
-    radial-gradient(circle at 86% 18%, rgba(214, 152, 42, 0.32) 0%, rgba(120, 86, 26, 0.12) 38%, transparent 68%),
-    linear-gradient(165deg, #12151B 0%, #0A0D12 100%);
+    radial-gradient(circle at 86% 18%, rgba(239, 192, 74, 0.38) 0%, rgba(200, 157, 40, 0.14) 36%, transparent 66%),
+    radial-gradient(circle at 14% 88%, rgba(22, 138, 84, 0.28) 0%, transparent 58%),
+    linear-gradient(165deg, #0D422A 0%, #07291A 55%, #051D12 100%);
   color: #FFFFFF;
   display: flex;
   flex-direction: column;
@@ -176,12 +178,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .login-emblem-dark {
-  width: 62px;
-  height: 62px;
+  width: 64px;
+  height: 64px;
   border-radius: 16px;
-  background: linear-gradient(160deg, #1E242D 0%, #11151C 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(160deg, #125435 0%, #07291A 100%);
+  border: 1.5px solid rgba(239, 192, 74, 0.55);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 232, 163, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -200,14 +202,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .login-hero-title .muted-line {
-  color: #94A3B8;
+  color: #F3D27A;
   font-weight: 600;
 }
 
 .login-hero-desc {
   font-size: 12px;
   line-height: 1.65;
-  color: #7E8A9A;
+  color: rgba(232, 245, 237, 0.78);
   margin-bottom: 26px;
 }
 
@@ -222,13 +224,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.25);
 }
 
 .login-dot.active {
-  background: #FFFFFF;
-  width: 7px;
-  height: 7px;
+  background: #EFC04A;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 8px rgba(239, 192, 74, 0.65);
 }
 
 .pill-judicial {
@@ -262,10 +265,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .login-mini-emblem {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
-  background: #11161F;
+  background: linear-gradient(145deg, #0F5132 0%, #07291A 100%);
+  border: 1px solid rgba(200, 157, 40, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -283,7 +287,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 21px;
   font-weight: 700;
   line-height: 1.3;
-  color: #111827;
+  color: #07291A;
   letter-spacing: -0.4px;
   display: flex;
   flex-direction: column;
@@ -292,22 +296,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .login-welcome-line1 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  color: #6B7280;
-  letter-spacing: -0.2px;
+  color: #0F5132;
+  letter-spacing: -0.1px;
 }
 
 .login-welcome-line2 {
   font-size: 22px;
   font-weight: 800;
-  color: #111827;
+  color: #07291A;
   letter-spacing: -0.4px;
 }
 
 .tab-segmented {
   display: flex;
-  background: #F3F4F6;
+  background: #EEF4F0;
   padding: 4px;
   border-radius: 10px;
   gap: 4px;
@@ -321,7 +325,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-family: 'Plus Jakarta Sans', sans-serif;
   font-size: 12px;
   font-weight: 600;
-  color: #6B7280;
+  color: #4B6356;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -331,8 +335,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .tab-seg-btn.active {
   background: #FFFFFF;
-  color: #111827;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  color: #0F5132;
+  box-shadow: 0 1px 4px rgba(15, 81, 50, 0.12);
 }
 
 .login-divider {
@@ -349,21 +353,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   content: '';
   flex: 1;
   height: 1px;
-  background: #E5E7EB;
+  background: #E5ECE7;
 }
 
 .login-input {
   height: 41px;
   border-radius: 10px;
-  border: 1px solid #E5E7EB;
+  border: 1px solid #DCE5DF;
   background: #FFFFFF;
   padding: 0 13px;
   font-size: 13px;
 }
 
 .login-input:focus {
-  border-color: #E59A1A;
-  box-shadow: 0 0 0 3px rgba(245, 184, 46, 0.18);
+  border-color: #0F5132;
+  box-shadow: 0 0 0 3px rgba(15, 81, 50, 0.14);
 }
 
 .input-eye-wrap {
@@ -379,7 +383,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   right: 10px;
   top: 50%;
   transform: translateY(-50%);
-  color: #9CA3AF;
+  color: #6B7F73;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -388,14 +392,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .input-eye-btn:hover {
-  color: #374151;
+  color: #0F5132;
 }
 
 .btn-login-gold {
   width: 100%;
   height: 43px;
   border-radius: 10px;
-  background: linear-gradient(180deg, #F6B93B 0%, #DF8B12 100%);
+  background: linear-gradient(180deg, #E5B437 0%, #B88612 100%);
   color: #FFFFFF;
   font-family: 'Plus Jakarta Sans', sans-serif;
   font-size: 13.5px;
@@ -404,14 +408,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 6px 16px rgba(223, 139, 18, 0.32);
+  box-shadow: 0 6px 16px rgba(184, 134, 18, 0.34);
   transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
   cursor: pointer;
 }
 
 .btn-login-gold:hover {
-  filter: brightness(1.04);
-  box-shadow: 0 8px 20px rgba(223, 139, 18, 0.4);
+  filter: brightness(1.05);
+  box-shadow: 0 8px 20px rgba(184, 134, 18, 0.42);
 }
 
 .btn-login-gold:active {
@@ -423,7 +427,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: space-between;
   font-size: 11px;
-  color: #9CA3AF;
+  color: #6B7F73;
   padding-top: 8px;
 }
 

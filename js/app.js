@@ -1092,10 +1092,11 @@
         : `<span class="material-symbols-outlined" style="font-size:32px; color:#F5B82E;">balance</span>`;
     }
     if (loginMiniLogo) {
-      loginMiniLogo.style.background = logoUrl ? 'transparent' : '#11161F';
+      loginMiniLogo.style.background = logoUrl ? 'transparent' : '';
+      loginMiniLogo.style.borderColor = logoUrl ? 'transparent' : '';
       loginMiniLogo.innerHTML = logoUrl
         ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:28px; height:28px; object-fit:contain; border-radius:6px;" />`
-        : `<span class="material-symbols-outlined" style="font-size:18px; color:#F5B82E;">balance</span>`;
+        : `<span class="material-symbols-outlined" style="font-size:18px; color:#EFC04A;">balance</span>`;
     }
   }
 
