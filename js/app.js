@@ -2199,8 +2199,11 @@
           </div>
 
           <!-- Form Tambah / Edit Jenis Soal -->
-          <div class="card">
-            <h2 class="text-sm font-bold text-navy mb-3">${editJenisTarget ? 'Edit Jenis Soal: ' + esc(cur.ID_Jenis) : '+ Tambah Jenis & Kode Soal'}</h2>
+          <div class="card" id="card-form-jenis-soal" style="${editJenisTarget ? 'border-color:var(--primary-container); box-shadow:0 0 0 2px rgba(15,81,50,0.12);' : ''}">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-navy">${editJenisTarget ? 'Edit Jenis Soal: ' + esc(cur.ID_Jenis) : '+ Tambah Jenis & Kode Soal'}</h2>
+              ${editJenisTarget ? '<span class="badge badge-warning">Mode Edit</span>' : ''}
+            </div>
             <form id="form-jenis-soal" class="flex flex-col gap-3">
               <div class="grid-2">
                 <div class="form-group">
@@ -2216,7 +2219,7 @@
                 <label class="form-label">Event / Sesi Ujian Terkait</label>
                 <select name="ID_Sesi" class="form-control">
                   <option value="" ${!cur.ID_Sesi ? 'selected' : ''}>Semua Event (Global / Tidak Terikat Sesi)</option>
-                  ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${cur.ID_Sesi === s.ID_Sesi ? 'selected' : ''}>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</option>`).join('')}
+                  ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${String(cur.ID_Sesi || '') === String(s.ID_Sesi) ? 'selected' : ''}>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</option>`).join('')}
                 </select>
                 <span class="text-xs text-muted">Jika dipilih, butir soal dengan jenis ini hanya muncul pada event/sesi ujian tersebut.</span>
               </div>
@@ -2276,7 +2279,7 @@
         Deskripsi_Rubrik_Default: String(fd.get('Deskripsi_Rubrik_Default') || '').trim(),
         Status_Aktif: 'TRUE'
       };
-      const idx = Store.data.masterJenis.findIndex(x => x.ID_Jenis === item.ID_Jenis);
+      const idx = Store.data.masterJenis.findIndex(x => String(x.ID_Jenis) === String(item.ID_Jenis));
       if (idx > -1) Store.data.masterJenis[idx] = item;
       else Store.data.masterJenis.push(item);
 
@@ -2289,16 +2292,24 @@
 
     el.querySelectorAll('[data-edit-jns]').forEach(btn => {
       btn.addEventListener('click', () => {
-        editJenisTarget = Store.data.masterJenis.find(x => x.ID_Jenis === btn.getAttribute('data-edit-jns')) || null;
+        const targetId = String(btn.getAttribute('data-edit-jns') || '');
+        editJenisTarget = Store.data.masterJenis.find(x => String(x.ID_Jenis) === targetId) || null;
         renderMasterJenis();
+        const formCard = document.getElementById('card-form-jenis-soal');
+        if (formCard) {
+          formCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          const firstEditable = formCard.querySelector('input[name="Kode_Soal"]');
+          if (firstEditable) firstEditable.focus();
+        }
       });
     });
 
     el.querySelectorAll('[data-del-jns]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.getAttribute('data-del-jns');
+        const id = String(btn.getAttribute('data-del-jns') || '');
         if (!confirm(`Hapus jenis soal ${id}?`)) return;
-        Store.data.masterJenis = Store.data.masterJenis.filter(x => x.ID_Jenis !== id);
+        Store.data.masterJenis = Store.data.masterJenis.filter(x => String(x.ID_Jenis) !== id);
+        if (editJenisTarget && String(editJenisTarget.ID_Jenis) === id) editJenisTarget = null;
         Store.persistData();
         renderMasterJenis();
         toast(`Jenis soal ${id} dihapus.`, 'warning');
@@ -2661,16 +2672,16 @@
 
     el.querySelectorAll('[data-edit-user]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const id = btn.getAttribute('data-edit-user');
-        editUserTarget = (Store.data.penggunaInternal || []).find(x => x.ID_User === id) || null;
+        const id = String(btn.getAttribute('data-edit-user') || '');
+        editUserTarget = (Store.data.penggunaInternal || []).find(x => String(x.ID_User) === id) || null;
         renderPengaturan();
       });
     });
 
     el.querySelectorAll('[data-del-user]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.getAttribute('data-del-user');
-        const target = (Store.data.penggunaInternal || []).find(x => x.ID_User === id);
+        const id = String(btn.getAttribute('data-del-user') || '');
+        const target = (Store.data.penggunaInternal || []).find(x => String(x.ID_User) === id);
         if (!confirm(`Hapus akun ${target ? target.Nama_Lengkap + ' (' + target.Email + ')' : id}?`)) return;
 
         const res = await api('hapusPenggunaInternal', { ID_User: id });
@@ -2802,14 +2813,15 @@
     });
     el.querySelectorAll('[data-edit-sesi]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const s = Store.data.sesiUjian.find(x => x.ID_Sesi === btn.getAttribute('data-edit-sesi'));
+        const id = String(btn.getAttribute('data-edit-sesi') || '');
+        const s = Store.data.sesiUjian.find(x => String(x.ID_Sesi) === id);
         if (s) openSesiModal(s);
       });
     });
     el.querySelectorAll('[data-reset-sesi]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const id = btn.getAttribute('data-reset-sesi');
-        const s = Store.data.sesiUjian.find(x => x.ID_Sesi === id);
+        const id = String(btn.getAttribute('data-reset-sesi') || '');
+        const s = Store.data.sesiUjian.find(x => String(x.ID_Sesi) === id);
         if (!s) return;
         if (!confirm(`Reset sesi "${s.Nama_Seleksi}" (${id})?\n\n• Status sesi dikembalikan ke Draft agar siap diedit.\n• Status pengerjaan peserta & hasil jawaban pada sesi ini akan dibersihkan.`)) return;
 
