@@ -1042,11 +1042,27 @@
     updateNavBadges();
   }
 
+  function getLocalBrandingFallback() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_NS + 'branding_local') || '{}') || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveLocalBrandingFallback(patch) {
+    try {
+      const cur = getLocalBrandingFallback();
+      localStorage.setItem(STORAGE_NS + 'branding_local', JSON.stringify(Object.assign(cur, patch)));
+    } catch (_) {}
+  }
+
   function applyBrandingSettings() {
     const p = (Store.data && Store.data.pengaturan) || {};
-    const title = (p.APP_BRAND_TITLE && String(p.APP_BRAND_TITLE).trim()) || 'CAT-POSBAKUM';
-    const sub = (p.APP_BRAND_SUBTITLE && String(p.APP_BRAND_SUBTITLE).trim()) || 'PTUN — Seleksi LPBH';
-    const logoUrl = (p.APP_LOGO_URL && String(p.APP_LOGO_URL).trim()) || '';
+    const fb = getLocalBrandingFallback();
+    const title = (p.APP_BRAND_TITLE !== undefined && String(p.APP_BRAND_TITLE).trim() !== '' ? String(p.APP_BRAND_TITLE).trim() : (fb.APP_BRAND_TITLE || 'CAT-POSBAKUM'));
+    const sub = (p.APP_BRAND_SUBTITLE !== undefined && String(p.APP_BRAND_SUBTITLE).trim() !== '' ? String(p.APP_BRAND_SUBTITLE).trim() : (fb.APP_BRAND_SUBTITLE || 'PTUN — Seleksi LPBH'));
+    const logoUrl = (p.APP_LOGO_URL !== undefined ? String(p.APP_LOGO_URL).trim() : (fb.APP_LOGO_URL || ''));
 
     const sbTitle = document.getElementById('sidebar-title');
     const sbSub = document.getElementById('sidebar-subtitle');
@@ -1060,13 +1076,14 @@
     document.title = `${title} — ${sub}`;
 
     if (sbLogo) {
+      sbLogo.style.background = logoUrl ? 'transparent' : '';
       sbLogo.innerHTML = logoUrl
         ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:100%; height:100%; object-fit:contain; border-radius:8px;" />`
         : `<span class="material-symbols-outlined" style="font-size:21px;">balance</span>`;
     }
     if (loginLogo) {
       loginLogo.innerHTML = logoUrl
-        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:42px; height:42px; object-fit:contain; border-radius:8px;" />`
+        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:44px; height:44px; object-fit:contain; border-radius:8px;" />`
         : `<span class="material-symbols-outlined" style="font-size:34px; color:var(--gold-bright);">balance</span>`;
     }
   }
@@ -1161,6 +1178,8 @@
         Store.lastDataHash = newHash;
         Store.data = Object.assign(Store.data || {}, res.data);
         Store.persistData();
+        applyBrandingSettings();
+        applyFooterSettings();
         updateNavBadges();
         renderCurrentRoute();
       }
@@ -2389,9 +2408,10 @@
 
     if (pengaturanSubTab === 'branding') {
       const p = (Store.data && Store.data.pengaturan) || {};
-      const curTitle = p.APP_BRAND_TITLE || 'CAT-POSBAKUM';
-      const curSub = p.APP_BRAND_SUBTITLE || 'PTUN — Seleksi LPBH';
-      const curLogo = p.APP_LOGO_URL || '';
+      const fb = getLocalBrandingFallback();
+      const curTitle = (p.APP_BRAND_TITLE !== undefined && p.APP_BRAND_TITLE !== '') ? p.APP_BRAND_TITLE : (fb.APP_BRAND_TITLE || 'CAT-POSBAKUM');
+      const curSub = (p.APP_BRAND_SUBTITLE !== undefined && p.APP_BRAND_SUBTITLE !== '') ? p.APP_BRAND_SUBTITLE : (fb.APP_BRAND_SUBTITLE || 'PTUN — Seleksi LPBH');
+      const curLogo = p.APP_LOGO_URL !== undefined ? p.APP_LOGO_URL : (fb.APP_LOGO_URL || '');
 
       el.innerHTML = `
         <div class="flex flex-col gap-5">
@@ -2489,7 +2509,7 @@
           reader.onload = ev => {
             const img = new Image();
             img.onload = () => {
-              const maxSide = 160;
+              const maxSide = 128;
               const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
               const w = Math.max(1, Math.round(img.width * scale));
               const h = Math.max(1, Math.round(img.height * scale));
@@ -2498,10 +2518,17 @@
               canvas.height = h;
               const ctx = canvas.getContext('2d');
               ctx.drawImage(img, 0, 0, w, h);
-              const dataUri = canvas.toDataURL('image/png');
+              // Kompres ke WebP agar ukuran base64 sangat ringan (< 10KB, aman untuk sel Google Sheets)
+              let dataUri = canvas.toDataURL('image/webp', 0.85);
+              if (!dataUri.startsWith('data:image/webp') || dataUri.length > 35000) {
+                dataUri = canvas.toDataURL('image/png');
+              }
+              if (dataUri.length > 42000) {
+                dataUri = canvas.toDataURL('image/jpeg', 0.78);
+              }
               document.getElementById('inp-brand-url').value = dataUri;
               syncBrandPreview();
-              toast('Gambar logo dimuat ke pratinjau. Klik Simpan untuk menerapkan.', 'info');
+              toast('Gambar logo dimuat ke pratinjau. Klik "Simpan Logo & Judul" untuk menerapkan.', 'info');
             };
             img.onerror = () => toast('File gambar tidak dapat dibaca.', 'error');
             img.src = String(ev.target.result || '');
@@ -2527,13 +2554,25 @@
           APP_BRAND_SUBTITLE: String(fd.get('APP_BRAND_SUBTITLE') || '').trim() || 'PTUN — Seleksi LPBH',
           APP_LOGO_URL: String(fd.get('APP_LOGO_URL') || '').trim()
         };
+        if (patch.APP_LOGO_URL.length > 48000) {
+          toast('Ukuran gambar logo terlalu besar untuk sel Google Sheets. Gunakan gambar lebih kecil atau URL gambar.', 'error');
+          return;
+        }
         Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, patch);
+        saveLocalBrandingFallback(patch);
         Store.persistData();
         applyBrandingSettings();
-        toast('Logo & identitas aplikasi berhasil disimpan!', 'success');
+        renderPengaturan();
+
         const res = await api('simpanPengaturan', { pengaturan: patch });
-        if (res && !res.success) {
-          toast(res.message || 'Gagal menyinkronkan logo ke server.', 'error');
+        if (res && res.success) {
+          if (isLiveMode() && res.data && res.data.APP_BRAND_TITLE === undefined) {
+            toast('Logo & judul diterapkan di perangkat ini! Agar tersimpan di server untuk semua user, deploy ulang Kode.gs (New Version) di Apps Script.', 'warning');
+          } else {
+            toast('Logo & identitas aplikasi berhasil disimpan!', 'success');
+          }
+        } else {
+          toast((res && res.message) || 'Logo diterapkan secara lokal, namun gagal sinkron ke server.', 'warning');
         }
       });
       return;
