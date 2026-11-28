@@ -4016,6 +4016,7 @@
     st.broadcast = boot.broadcast || '';
     st.tabCount = Number(boot.peserta.Jumlah_Pindah_Tab) || 0;
     st.activeIdx = 0;
+    st.enteredAt = Date.now();
 
     // Pulihkan jawaban otomatis dari localStorage per peserta + sesi
     const localKey = `${STORAGE_NS}cbt_${st.peserta.ID_Peserta}_${st.sesi.ID_Sesi}`;
@@ -4668,22 +4669,39 @@
     if (btnVerifyQr) btnVerifyQr.addEventListener('click', openVerifyQrModal);
 
     // Sensor Anti-Cheat Pindah Tab Khusus Peserta Aktif CBT
+    // Menggunakan visibilitychange (bukan window.blur) agar tidak false-positive
+    // saat peserta menjawab soal, membuka confirm(), atau klik elemen di layar yang sama.
     let lastViolationTs = 0;
-    const handleFocusLoss = () => {
+    let hiddenVerifyTimer = null;
+    const handleVisibilityViolation = () => {
       const st = Store.cbtState;
+      const cbtShell = document.getElementById('cbt-shell');
       if (!Store.session || Store.session.role !== 'PESERTA' || st.sudahSubmit) return;
-      if (Date.now() - lastViolationTs < 2000) return;
+      if (!cbtShell || cbtShell.classList.contains('hidden')) return;
+      if (!st.soal || !st.soal.length) return;
+      // Masa tenggang 3 detik setelah baru masuk ruang CBT
+      if (st.enteredAt && Date.now() - st.enteredAt < 3000) return;
+      // Cooldown 3 detik agar satu kejadian pindah tab tidak terhitung ganda
+      if (Date.now() - lastViolationTs < 3000) return;
+      // Pastikan tab masih benar-benar tersembunyi (bukan kedipan sesaat)
+      if (document.visibilityState !== 'hidden') return;
+
       lastViolationTs = Date.now();
       st.tabCount++;
       const badge = document.getElementById('cbt-tab-badge');
       if (badge) badge.textContent = `${st.tabCount}x Pindah Tab`;
-      toast(`PERINGATAN INTEGRITAS: Anda terdeteksi berpindah tab/jendela (${st.tabCount}x). Aktivitas ini dicatat pada log Pengawas PTUN.`, 'error');
+      toast(`PERINGATAN INTEGRITAS: Anda terdeteksi berpindah tab/aplikasi (${st.tabCount}x). Aktivitas ini dicatat pada log Pengawas PTUN.`, 'error');
       api('laporPindahTab', { count: st.tabCount });
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') handleFocusLoss();
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(hiddenVerifyTimer);
+        hiddenVerifyTimer = setTimeout(handleVisibilityViolation, 600);
+      } else {
+        clearTimeout(hiddenVerifyTimer);
+        hiddenVerifyTimer = null;
+      }
     });
-    window.addEventListener('blur', handleFocusLoss);
 
     // Adaptive Polling untuk Monitor Live (Hanya saat tab terlihat & user di menu monitor)
     let lastUserInteraction = Date.now();
