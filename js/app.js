@@ -5461,7 +5461,7 @@
           <div class="card text-center flex flex-col gap-3" style="padding:36px;">
             <span class="material-symbols-outlined" style="font-size:54px; color:var(--success-solid);">verified</span>
             <h1 class="text-xl font-bold text-navy">Jawaban Ujian Berhasil Dikumpulkan</h1>
-            <p class="text-sm text-muted">Seluruh jawaban Pilihan Ganda Anda telah tersimpan dan dinilai otomatis oleh sistem Panitia Seleksi PTUN.</p>
+            <p class="text-sm text-muted">Seluruh jawaban Pilihan Ganda Anda telah tersimpan dan dinilai otomatis oleh sistem Panitia Seleksi Posbakum PTUN Palembang.</p>
             ${scoreBoxHtml}
             <div style="padding:14px; border-radius:12px; background:var(--surface-low); text-align:left;" class="flex flex-col gap-2 text-xs">
               <div class="flex justify-between"><span>Nama Peserta:</span><b>${esc(st.peserta.Nama_Lengkap)}</b></div>
@@ -5637,7 +5637,7 @@
               <span>Sensor Integritas Layar</span>
               <span id="cbt-tab-badge" class="badge" style="background:#fff; color:var(--danger-text);">${st.tabCount}x Pindah Tab</span>
             </div>
-            <p style="line-height:1.5; margin-top:4px;">Meninggalkan layar ujian dicatat secara otomatis oleh sistem pengawas Panitia Seleksi PTUN.</p>
+            <p style="line-height:1.5; margin-top:4px;">Meninggalkan layar ujian dicatat secara otomatis oleh sistem pengawas Panitia Seleksi Posbakum PTUN Palembang.</p>
           </div>
         </div>
       </div>
