@@ -864,6 +864,39 @@
         return { success: true, message: 'Akun pengguna dihapus.' };
       }
 
+      case 'ubahProfilMandiri': {
+        db.penggunaInternal = db.penggunaInternal || [];
+        const uid = Store.session ? Store.session.uid : '';
+        const u = db.penggunaInternal.find(x => x.ID_User === uid);
+        if (!u) return { success: false, message: 'Akun aktif tidak ditemukan di daftar pengguna.' };
+        const nama = String(data.Nama_Lengkap || '').trim();
+        const nip = String(data.NIP_Jabatan || '').trim();
+        const email = String(data.Email || '').trim().toLowerCase();
+        if (!nama || !email) return { success: false, message: 'Nama Lengkap dan Email wajib diisi.' };
+        const dup = db.penggunaInternal.find(x => String(x.Email || '').toLowerCase() === email && x.ID_User !== uid);
+        if (dup) return { success: false, message: `Email ${email} sudah digunakan akun lain.` };
+        if (data.Password_Baru) {
+          if (!data.Password_Lama || (u._demoPass && u._demoPass !== data.Password_Lama)) {
+            return { success: false, message: 'Kata sandi saat ini tidak sesuai.' };
+          }
+          if (String(data.Password_Baru).length < 6) {
+            return { success: false, message: 'Kata sandi baru minimal 6 karakter.' };
+          }
+          u._demoPass = String(data.Password_Baru);
+        }
+        u.Nama_Lengkap = nama;
+        u.NIP_Jabatan = nip;
+        u.Email = email;
+        Store.persistData();
+        const newUser = { uid: u.ID_User, role: u.Role, nama: u.Nama_Lengkap, meta: { nip: u.NIP_Jabatan, email: u.Email } };
+        return {
+          success: true,
+          message: data.Password_Baru ? 'Profil dan kata sandi berhasil diperbarui.' : 'Profil berhasil diperbarui.',
+          user: newUser,
+          token: Store.token
+        };
+      }
+
       case 'hapusSesiUjian': {
         const id = String(data.ID_Sesi || '');
         db.sesiUjian = (db.sesiUjian || []).filter(s => s.ID_Sesi !== id);
@@ -4548,6 +4581,125 @@
   // ==========================================================================
   // 19. MODAL HELPER, VERIFIKASI QR PUBLIK, KONEKSI URL GAS & DOWNLOAD
   // ==========================================================================
+  function openEditProfilModal() {
+    if (!Store.session) return;
+    const sess = Store.session;
+    const meta = sess.meta || {};
+    const curUser = (Store.data && Store.data.penggunaInternal || []).find(u => u.ID_User === sess.uid) || {};
+    const nama = curUser.Nama_Lengkap || sess.nama || '';
+    const nip = curUser.NIP_Jabatan || meta.nip || '';
+    const email = curUser.Email || meta.email || '';
+
+    showModal(`
+      <div class="modal-box" style="max-width:520px;">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-lg font-bold text-navy">Edit Profil &amp; Ubah Password</h2>
+            <p class="text-xs text-muted">ID: <b>${esc(sess.uid)}</b> • Role: <span class="badge badge-info">${esc(sess.role)}</span></p>
+          </div>
+          <button type="button" data-close-modal class="btn btn-sm btn-soft">✕</button>
+        </div>
+
+        <form id="form-edit-profil-mandiri" class="flex flex-col gap-3">
+          <div class="form-group">
+            <label class="form-label">Nama Lengkap &amp; Gelar</label>
+            <input type="text" name="Nama_Lengkap" class="form-control" value="${esc(nama)}" required />
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">NIP / Jabatan</label>
+              <input type="text" name="NIP_Jabatan" class="form-control code-token" value="${esc(nip)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Email Dinas (Login)</label>
+              <input type="email" name="Email" class="form-control" value="${esc(email)}" required />
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border-subtle); padding-top:12px; margin-top:4px;">
+            <div class="font-heading font-bold text-xs text-navy mb-2">UBAH KATA SANDI (OPSIONAL)</div>
+            <p class="text-xs text-muted mb-3">Kosongkan kolom kata sandi di bawah jika hanya ingin mengubah data profil.</p>
+            <div class="flex flex-col gap-3">
+              <div class="form-group">
+                <label class="form-label">Kata Sandi Saat Ini</label>
+                <input type="password" name="Password_Lama" class="form-control" placeholder="Masukkan kata sandi lama..." autocomplete="current-password" />
+              </div>
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Kata Sandi Baru</label>
+                  <input type="password" name="Password_Baru" class="form-control" placeholder="Min. 6 karakter" minlength="6" autocomplete="new-password" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Konfirmasi Sandi Baru</label>
+                  <input type="password" name="Password_Konfirmasi" class="form-control" placeholder="Ulangi sandi baru" minlength="6" autocomplete="new-password" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 mt-3">
+            <button type="button" data-close-modal class="btn btn-secondary">Batal</button>
+            <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+          </div>
+        </form>
+      </div>
+    `);
+
+    document.getElementById('form-edit-profil-mandiri').addEventListener('submit', async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const passLama = String(fd.get('Password_Lama') || '');
+      const passBaru = String(fd.get('Password_Baru') || '').trim();
+      const passKonf = String(fd.get('Password_Konfirmasi') || '').trim();
+
+      if (passBaru || passKonf) {
+        if (!passLama) {
+          toast('Masukkan Kata Sandi Saat Ini untuk mengganti kata sandi.', 'error');
+          return;
+        }
+        if (passBaru.length < 6) {
+          toast('Kata sandi baru minimal 6 karakter.', 'error');
+          return;
+        }
+        if (passBaru !== passKonf) {
+          toast('Konfirmasi kata sandi baru tidak cocok.', 'error');
+          return;
+        }
+      }
+
+      const payload = {
+        Nama_Lengkap: String(fd.get('Nama_Lengkap') || '').trim(),
+        NIP_Jabatan: String(fd.get('NIP_Jabatan') || '').trim(),
+        Email: String(fd.get('Email') || '').trim().toLowerCase(),
+        Password_Lama: passLama,
+        Password_Baru: passBaru
+      };
+
+      const res = await api('ubahProfilMandiri', payload);
+      if (!res || !res.success) {
+        toast((res && res.message) || 'Gagal memperbarui profil.', 'error');
+        return;
+      }
+
+      if (res.user) {
+        Store.saveSession(res.user, res.token || Store.token);
+      }
+      if (Store.data && Array.isArray(Store.data.penggunaInternal)) {
+        const idx = Store.data.penggunaInternal.findIndex(u => u.ID_User === Store.session.uid);
+        if (idx > -1) {
+          Store.data.penggunaInternal[idx].Nama_Lengkap = payload.Nama_Lengkap;
+          Store.data.penggunaInternal[idx].NIP_Jabatan = payload.NIP_Jabatan;
+          Store.data.penggunaInternal[idx].Email = payload.Email;
+          Store.persistData();
+        }
+      }
+      applyRbacSidebar();
+      renderCurrentRoute();
+      closeModal();
+      toast(res.message || 'Profil & kata sandi berhasil diperbarui!', 'success');
+    });
+  }
+
   function showModal(innerHtml) {
     const root = document.getElementById('modal-root');
     root.className = 'modal-overlay';
@@ -4798,6 +4950,11 @@
       showShell('login');
       toast('Anda telah keluar dari sesi.', 'info');
     });
+
+    const btnEditProfil = document.getElementById('btn-edit-profil-saya');
+    if (btnEditProfil) {
+      btnEditProfil.addEventListener('click', openEditProfilModal);
+    }
 
     const btnConnGas = document.getElementById('btn-connect-gas');
     if (btnConnGas) btnConnGas.addEventListener('click', openConnectGasModal);
