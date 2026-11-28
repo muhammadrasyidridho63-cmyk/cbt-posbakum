@@ -4777,7 +4777,8 @@
     const res = await api('kumpulkanUjian', {
       urutanSoal: st.soal.map(s => s.ID_Soal),
       jawabanPg: st.jawabanPg,
-      jawabanKasus: st.jawabanKasus
+      jawabanKasus: st.jawabanKasus,
+      tabCount: st.tabCount || 0
     });
 
     if (res && res.success) {
@@ -5239,8 +5240,10 @@
       }
     });
 
-    // Adaptive Polling untuk Monitor Live (Hanya saat tab terlihat & user di menu monitor)
+    // Adaptive Polling untuk Monitor Live (GAS Scale Turbo 4.3):
+    // Hentikan total saat tab tidak terlihat; 15 detik saat aktif, melambat otomatis ke 60 detik saat idle.
     let lastUserInteraction = Date.now();
+    let lastMonitorPollAt = 0;
     ['mousemove', 'keydown', 'click'].forEach(ev => {
       window.addEventListener(ev, () => { lastUserInteraction = Date.now(); }, { passive: true });
     });
@@ -5249,10 +5252,12 @@
       if (document.visibilityState !== 'visible') return;
       if (!Store.session || Store.session.role === 'PESERTA') return;
       if (Store.currentRoute !== 'monitor-live') return;
-      const idleMs = Date.now() - lastUserInteraction;
-      if (idleMs > 60000 && Math.random() < 0.65) return; // Perlambat saat idle
+      const nowMs = Date.now();
+      const targetInterval = (nowMs - lastUserInteraction > 60000) ? 60000 : 15000;
+      if (nowMs - lastMonitorPollAt < targetInterval) return;
+      lastMonitorPollAt = nowMs;
       pollMonitorData();
-    }, 15000);
+    }, 5000);
   }
 
   // ==========================================================================
