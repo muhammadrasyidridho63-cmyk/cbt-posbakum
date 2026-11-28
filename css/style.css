@@ -250,7 +250,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .login-form-pane {
-  padding: 26px 36px;
+  padding: 36px 36px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -279,7 +279,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .login-form-center {
   width: 100%;
   max-width: 350px;
-  margin: 18px auto;
+  margin: auto;
 }
 
 .login-welcome-title {
@@ -425,10 +425,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .login-pane-bottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
+  justify-content: center;
+  text-align: center;
+  font-size: 11.5px;
   color: #6B7F73;
-  padding-top: 8px;
+  padding-top: 12px;
 }
 
 /* ==========================================================================
