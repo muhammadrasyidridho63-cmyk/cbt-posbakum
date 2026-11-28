@@ -145,7 +145,10 @@
         BOBOT_KASUS_PERSEN: '40',
         MAKS_PINDAH_TAB: '3',
         PENGUMUMAN_AKTIF: 'Seleksi Mitra Posbakum mengacu pada PERMA No. 1 Tahun 2014. Seluruh log integritas layar terekam otomatis.',
-        NOTIF_EMAIL_AKTIF: 'TRUE'
+        NOTIF_EMAIL_AKTIF: 'TRUE',
+        FOOTER_KIRI: '',
+        FOOTER_KANAN: '© 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)',
+        FOOTER_AKTIF: 'TRUE'
       },
       masterJenis: [
         {
@@ -948,20 +951,38 @@
       el.classList.toggle('hidden', !allowed.includes(role));
     });
     const inst = (Store.data && Store.data.pengaturan && Store.data.pengaturan.NAMA_INSTANSI) || 'Pengadilan Tata Usaha Negara';
-    const kont = (Store.data && Store.data.pengaturan && Store.data.pengaturan.KONTAK_PANITIA) || '';
-    const web = (Store.data && Store.data.pengaturan && Store.data.pengaturan.WEBSITE_RESMI) || 'ptun.go.id';
 
     const hdrInst = document.getElementById('hdr-instansi');
     const hdrName = document.getElementById('hdr-user-name');
     const hdrRole = document.getElementById('hdr-user-role');
     const hdrAvatar = document.getElementById('hdr-user-avatar');
-    const ftrLeft = document.getElementById('ftr-left');
     if (hdrInst) hdrInst.textContent = inst;
     if (hdrName) hdrName.textContent = Store.session.nama || 'Aparatur PTUN';
     if (hdrRole) hdrRole.textContent = role.replace('_', ' ');
     if (hdrAvatar) hdrAvatar.textContent = initials(Store.session.nama);
-    if (ftrLeft) ftrLeft.textContent = `${web} • ${kont}`;
+    applyFooterSettings();
     updateNavBadges();
+  }
+
+  function applyFooterSettings() {
+    const p = (Store.data && Store.data.pengaturan) || {};
+    const ftrEl = document.getElementById('official-footer');
+    const ftrLeft = document.getElementById('ftr-left');
+    const ftrRight = document.getElementById('ftr-right');
+    const aktif = String(p.FOOTER_AKTIF || 'TRUE').toUpperCase() !== 'FALSE';
+    if (ftrEl) ftrEl.classList.toggle('hidden', !aktif);
+
+    const web = p.WEBSITE_RESMI || 'ptun-jakarta.go.id';
+    const kont = p.KONTAK_PANITIA || '';
+    const leftText = (p.FOOTER_KIRI && String(p.FOOTER_KIRI).trim())
+      ? String(p.FOOTER_KIRI).trim()
+      : [web, kont].filter(Boolean).join(' • ');
+    const rightText = (p.FOOTER_KANAN !== undefined && String(p.FOOTER_KANAN).trim() !== '')
+      ? String(p.FOOTER_KANAN).trim()
+      : '© 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)';
+
+    if (ftrLeft) ftrLeft.textContent = leftText;
+    if (ftrRight) ftrRight.textContent = rightText;
   }
 
   function updateNavBadges() {
@@ -2263,14 +2284,158 @@
   }
 
   // ==========================================================================
-  // 11B. RENDER VIEW: PENGATURAN (Pengaturan User & Pembagian Role)
+  // 11B. RENDER VIEW: PENGATURAN (Pengaturan User & Role + Pengaturan Footer)
   // ==========================================================================
   let editUserTarget = null;
   let userRoleFilter = '';
+  let pengaturanSubTab = 'users';
 
   function renderPengaturan() {
     const el = document.getElementById('view-pengaturan');
     if (!el) return;
+
+    const headerTabs = `
+      <div class="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <span class="badge badge-info mb-2">PENGATURAN SISTEM, HAK AKSES &amp; TAMPILAN</span>
+          <h1 class="text-xl font-bold text-navy mt-1">${pengaturanSubTab === 'footer' ? 'Pengaturan Footer Aplikasi' : 'Pengaturan User &amp; Pembagian Role'}</h1>
+          <p class="text-xs text-muted mt-1">${pengaturanSubTab === 'footer'
+            ? 'Sesuaikan informasi website, kontak sekretariat, teks hak cipta, atau sembunyikan bilah footer resmi di bagian bawah aplikasi.'
+            : 'Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun.'}</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-sm ${pengaturanSubTab === 'users' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="users">
+            <span class="material-symbols-outlined" style="font-size:16px;">manage_accounts</span> Pengaturan User
+          </button>
+          <button type="button" class="btn btn-sm ${pengaturanSubTab === 'footer' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="footer">
+            <span class="material-symbols-outlined" style="font-size:16px;">dock_to_bottom</span> Pengaturan Footer
+          </button>
+        </div>
+      </div>
+    `;
+
+    if (pengaturanSubTab === 'footer') {
+      const p = (Store.data && Store.data.pengaturan) || {};
+      const ftrAktif = String(p.FOOTER_AKTIF || 'TRUE').toUpperCase() !== 'FALSE';
+      const curWeb = p.WEBSITE_RESMI || 'ptun-jakarta.go.id';
+      const curKontak = p.KONTAK_PANITIA || '';
+      const curKiri = p.FOOTER_KIRI || '';
+      const curKanan = p.FOOTER_KANAN !== undefined && p.FOOTER_KANAN !== ''
+        ? p.FOOTER_KANAN
+        : '© 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)';
+      const previewLeft = curKiri.trim() ? curKiri.trim() : [curWeb, curKontak].filter(Boolean).join(' • ');
+
+      el.innerHTML = `
+        <div class="flex flex-col gap-5">
+          ${headerTabs}
+
+          <!-- Pratinjau Langsung Footer -->
+          <div class="card flex flex-col gap-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h2 class="text-sm font-bold text-navy">Pratinjau Langsung Bilah Footer</h2>
+              <span id="ftr-preview-status" class="badge ${ftrAktif ? 'badge-success' : 'badge-danger'}">${ftrAktif ? 'Ditampilkan' : 'Disembunyikan'}</span>
+            </div>
+            <div id="ftr-live-preview" class="official-footer" style="border-radius:10px; ${ftrAktif ? '' : 'opacity:0.4;'}">
+              <span id="ftr-prev-left">${esc(previewLeft)}</span>
+              <span id="ftr-prev-right">${esc(curKanan)}</span>
+            </div>
+          </div>
+
+          <!-- Form Pengaturan Footer -->
+          <div class="card">
+            <h2 class="text-sm font-bold text-navy mb-3">Konfigurasi Konten Footer</h2>
+            <form id="form-pengaturan-footer" class="flex flex-col gap-4">
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Status Tampilan Footer</label>
+                  <select name="FOOTER_AKTIF" id="inp-ftr-aktif" class="form-control">
+                    <option value="TRUE" ${ftrAktif ? 'selected' : ''}>Tampilkan Footer di Bagian Bawah</option>
+                    <option value="FALSE" ${!ftrAktif ? 'selected' : ''}>Sembunyikan Footer</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Website Resmi Instansi</label>
+                  <input type="text" name="WEBSITE_RESMI" id="inp-ftr-web" class="form-control" placeholder="Contoh: ptun-palembang.go.id" value="${esc(curWeb)}" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Kontak Sekretariat / Panitia</label>
+                <input type="text" name="KONTAK_PANITIA" id="inp-ftr-kontak" class="form-control" placeholder="Contoh: (0711) 410-123 • panitia.posbakum@ptun.go.id" value="${esc(curKontak)}" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Teks Kiri Kustom (Opsional)</label>
+                <input type="text" name="FOOTER_KIRI" id="inp-ftr-kiri" class="form-control" placeholder="Kosongkan untuk otomatis memakai format: Website • Kontak" value="${esc(curKiri)}" />
+                <span class="text-xs text-muted">Jika diisi, teks ini akan menggantikan gabungan Website &amp; Kontak di sisi kiri footer.</span>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Teks Kanan / Hak Cipta</label>
+                <input type="text" name="FOOTER_KANAN" id="inp-ftr-kanan" class="form-control" placeholder="© 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum" value="${esc(curKanan)}" />
+              </div>
+
+              <div class="flex justify-end gap-2 mt-1">
+                <button type="submit" class="btn btn-primary">
+                  <span class="material-symbols-outlined" style="font-size:18px;">save</span> Simpan Pengaturan Footer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+
+      el.querySelectorAll('[data-pengaturan-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pengaturanSubTab = btn.getAttribute('data-pengaturan-tab');
+          renderPengaturan();
+        });
+      });
+
+      const syncPreview = () => {
+        const aktifVal = document.getElementById('inp-ftr-aktif').value !== 'FALSE';
+        const webVal = document.getElementById('inp-ftr-web').value.trim();
+        const kontVal = document.getElementById('inp-ftr-kontak').value.trim();
+        const kiriVal = document.getElementById('inp-ftr-kiri').value.trim();
+        const kananVal = document.getElementById('inp-ftr-kanan').value.trim();
+        const prevLeft = kiriVal || [webVal, kontVal].filter(Boolean).join(' • ');
+        document.getElementById('ftr-prev-left').textContent = prevLeft || '-';
+        document.getElementById('ftr-prev-right').textContent = kananVal || '-';
+        const prevBox = document.getElementById('ftr-live-preview');
+        const prevStatus = document.getElementById('ftr-preview-status');
+        prevBox.style.opacity = aktifVal ? '1' : '0.4';
+        prevStatus.className = 'badge ' + (aktifVal ? 'badge-success' : 'badge-danger');
+        prevStatus.textContent = aktifVal ? 'Ditampilkan' : 'Disembunyikan';
+      };
+
+      ['inp-ftr-aktif', 'inp-ftr-web', 'inp-ftr-kontak', 'inp-ftr-kiri', 'inp-ftr-kanan'].forEach(id => {
+        const inp = document.getElementById(id);
+        if (inp) inp.addEventListener('input', syncPreview);
+        if (inp) inp.addEventListener('change', syncPreview);
+      });
+
+      document.getElementById('form-pengaturan-footer').addEventListener('submit', async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const patch = {
+          FOOTER_AKTIF: fd.get('FOOTER_AKTIF'),
+          WEBSITE_RESMI: String(fd.get('WEBSITE_RESMI') || '').trim(),
+          KONTAK_PANITIA: String(fd.get('KONTAK_PANITIA') || '').trim(),
+          FOOTER_KIRI: String(fd.get('FOOTER_KIRI') || '').trim(),
+          FOOTER_KANAN: String(fd.get('FOOTER_KANAN') || '').trim()
+        };
+        Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, patch);
+        Store.persistData();
+        applyFooterSettings();
+        toast('Pengaturan footer berhasil disimpan!', 'success');
+        const res = await api('simpanPengaturan', { pengaturan: patch });
+        if (res && !res.success) {
+          toast(res.message || 'Gagal menyinkronkan pengaturan footer ke server.', 'error');
+        }
+      });
+      return;
+    }
+
     const allUsers = Store.data.penggunaInternal || [];
     const list = userRoleFilter ? allUsers.filter(u => u.Role === userRoleFilter) : allUsers;
 
@@ -2295,42 +2460,38 @@
 
     el.innerHTML = `
       <div class="flex flex-col gap-5">
-        <div class="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <span class="badge badge-info mb-2">PENGATURAN SISTEM &amp; HAK AKSES (RBAC)</span>
-            <h1 class="text-xl font-bold text-navy mt-1">Pengaturan User &amp; Pembagian Role</h1>
-            <p class="text-xs text-muted mt-1">Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun yang sudah tidak bertugas.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <select id="user-role-filter" class="form-control" style="width:210px;">
-              <option value="">Semua Role (${allUsers.length})</option>
-              <option value="ADMIN_PANITIA" ${userRoleFilter === 'ADMIN_PANITIA' ? 'selected' : ''}>Admin Panitia (${countAdmin})</option>
-              <option value="PENGUJI" ${userRoleFilter === 'PENGUJI' ? 'selected' : ''}>Tim Penguji (${countPenguji})</option>
-              <option value="PPK_PIMPINAN" ${userRoleFilter === 'PPK_PIMPINAN' ? 'selected' : ''}>PPK / Pimpinan (${countPpk})</option>
-            </select>
-          </div>
-        </div>
+        ${headerTabs}
 
-        <!-- Ringkasan Role -->
-        <div class="grid-3">
-          <div class="card">
-            <div class="text-xs text-muted font-semibold">Admin Panitia (Akses Penuh)</div>
-            <div class="text-2xl font-bold text-emerald mt-1">${countAdmin} <span class="text-xs font-normal text-muted">Akun</span></div>
-          </div>
-          <div class="card">
-            <div class="text-xs text-muted font-semibold">Tim Penguji (Bank Soal, Monitor &amp; Koreksi)</div>
-            <div class="text-2xl font-bold text-navy mt-1">${countPenguji} <span class="text-xs font-normal text-muted">Akun</span></div>
-          </div>
-          <div class="card">
-            <div class="text-xs text-muted font-semibold">PPK / Pimpinan (Verifikator Read-Only)</div>
-            <div class="text-2xl font-bold text-navy mt-1">${countPpk} <span class="text-xs font-normal text-muted">Akun</span></div>
+        <!-- Ringkasan Role + Filter -->
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div class="grid-3" style="flex:1;">
+            <div class="card">
+              <div class="text-xs text-muted font-semibold">Admin Panitia (Akses Penuh)</div>
+              <div class="text-2xl font-bold text-emerald mt-1">${countAdmin} <span class="text-xs font-normal text-muted">Akun</span></div>
+            </div>
+            <div class="card">
+              <div class="text-xs text-muted font-semibold">Tim Penguji (Bank Soal, Monitor &amp; Koreksi)</div>
+              <div class="text-2xl font-bold text-navy mt-1">${countPenguji} <span class="text-xs font-normal text-muted">Akun</span></div>
+            </div>
+            <div class="card">
+              <div class="text-xs text-muted font-semibold">PPK / Pimpinan (Verifikator Read-Only)</div>
+              <div class="text-2xl font-bold text-navy mt-1">${countPpk} <span class="text-xs font-normal text-muted">Akun</span></div>
+            </div>
           </div>
         </div>
 
         <div class="grid-split-65-35">
           <!-- Daftar Akun User -->
           <div class="card flex flex-col gap-3">
-            <h2 class="text-sm font-bold text-navy">Daftar Akun Pengguna Internal (${list.length})</h2>
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h2 class="text-sm font-bold text-navy">Daftar Akun Pengguna Internal (${list.length})</h2>
+              <select id="user-role-filter" class="form-control" style="width:210px;">
+                <option value="">Semua Role (${allUsers.length})</option>
+                <option value="ADMIN_PANITIA" ${userRoleFilter === 'ADMIN_PANITIA' ? 'selected' : ''}>Admin Panitia (${countAdmin})</option>
+                <option value="PENGUJI" ${userRoleFilter === 'PENGUJI' ? 'selected' : ''}>Tim Penguji (${countPenguji})</option>
+                <option value="PPK_PIMPINAN" ${userRoleFilter === 'PPK_PIMPINAN' ? 'selected' : ''}>PPK / Pimpinan (${countPpk})</option>
+              </select>
+            </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
@@ -2424,6 +2585,13 @@
         </div>
       </div>
     `;
+
+    el.querySelectorAll('[data-pengaturan-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pengaturanSubTab = btn.getAttribute('data-pengaturan-tab');
+        renderPengaturan();
+      });
+    });
 
     const selRoleFilter = document.getElementById('user-role-filter');
     if (selRoleFilter) {
