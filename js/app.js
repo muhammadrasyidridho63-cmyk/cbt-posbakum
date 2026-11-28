@@ -151,7 +151,16 @@
         FOOTER_AKTIF: 'TRUE',
         APP_LOGO_URL: '',
         APP_BRAND_TITLE: 'CAT-POSBAKUM',
-        APP_BRAND_SUBTITLE: 'PTUN — Seleksi LPBH'
+        APP_BRAND_SUBTITLE: 'PTUN — Seleksi LPBH',
+        DURASI_DEFAULT_MENIT: '90',
+        MODE_WAKTU_UJIAN: 'FLEKSIBEL',
+        CEK_JADWAL_LOGIN: 'FALSE',
+        TOLERANSI_TELAT_MENIT: '0',
+        PERINGATAN_WAKTU_MENIT: '10',
+        MIN_WAKTU_SUBMIT_MENIT: '0',
+        AUTO_SUBMIT_HABIS: 'TRUE',
+        TAMPILKAN_TIMER_PESERTA: 'TRUE',
+        ZONA_WAKTU_UJIAN: 'WIB'
       },
       masterJenis: [
         {
@@ -314,7 +323,8 @@
           Acak_Urutan_Soal: 'TRUE',
           Acak_Opsi_PG: 'TRUE',
           Passing_Grade: 75,
-          Status_Sesi: 'Aktif'
+          Status_Sesi: 'Aktif',
+          Tambahan_Menit: 0
         },
         {
           ID_Sesi: 'SESI-2026-02',
@@ -327,7 +337,8 @@
           Acak_Urutan_Soal: 'TRUE',
           Acak_Opsi_PG: 'TRUE',
           Passing_Grade: 75,
-          Status_Sesi: 'Draft'
+          Status_Sesi: 'Draft',
+          Tambahan_Menit: 0
         }
       ],
       peserta: [
@@ -717,6 +728,30 @@
         if (!sesi || sesi.Status_Sesi !== 'Aktif') return { success: false, message: 'Sesi ujian belum aktif atau sudah ditutup.' };
         if (String(sesi.Token_Ujian).toUpperCase() !== tok) return { success: false, message: 'Token Sesi Ujian tidak valid atau sudah kadaluarsa.' };
 
+        const cfg = db.pengaturan || {};
+        if (String(cfg.CEK_JADWAL_LOGIN || 'FALSE').toUpperCase() === 'TRUE' && p.Status_Ujian !== 'Selesai') {
+          const nowMs = Date.now();
+          const zona = cfg.ZONA_WAKTU_UJIAN || 'WIB';
+          const extraMinTotal = (Number(sesi.Tambahan_Menit) || 0) + (Number(p.Tambahan_Menit) || 0);
+          if (sesi.Waktu_Mulai) {
+            const startMs = new Date(sesi.Waktu_Mulai).getTime();
+            if (!isNaN(startMs) && nowMs < startMs) {
+              const sisaMnt = Math.ceil((startMs - nowMs) / 60000);
+              return { success: false, message: `Sesi ujian belum dimulai. Jadwal buka dalam ${sisaMnt} menit lagi (${zona}).` };
+            }
+            const toleransiMnt = Math.max(0, Number(cfg.TOLERANSI_TELAT_MENIT) || 0);
+            if (toleransiMnt > 0 && !p.Waktu_Mulai && !isNaN(startMs) && nowMs > startMs + toleransiMnt * 60000) {
+              return { success: false, message: `Batas toleransi keterlambatan masuk (${toleransiMnt} menit sejak ujian dibuka) telah terlewati.` };
+            }
+          }
+          if (sesi.Waktu_Selesai) {
+            const endMs = new Date(sesi.Waktu_Selesai).getTime();
+            if (!isNaN(endMs) && nowMs > endMs + extraMinTotal * 60000) {
+              return { success: false, message: `Waktu pelaksanaan sesi ujian "${sesi.Nama_Seleksi}" telah berakhir (${zona}).` };
+            }
+          }
+        }
+
         if (!p.Waktu_Mulai && p.Status_Ujian !== 'Selesai') {
           p.Status_Ujian = 'Mengerjakan';
           p.Waktu_Mulai = now;
@@ -771,7 +806,77 @@
       case 'resetPinPesertaApi':
       case 'resetStatusPesertaApi':
       case 'hapusPeserta':
-      case 'simpanJawabanBerkala':
+      case 'simpanJawabanBerkala': {
+        const uid = Store.session && Store.session.uid;
+        const pst = (db.peserta || []).find(x => x.ID_Peserta === uid);
+        const sesi = pst ? ((db.sesiUjian || []).find(s => s.ID_Sesi === pst.ID_Sesi) || {}) : {};
+        const cfg = db.pengaturan || {};
+        Store.persistData();
+        return {
+          success: true,
+          simulated: true,
+          savedAt: now,
+          timeSync: pst ? {
+            serverTime: now,
+            durasiMenit: Number(sesi.Durasi_Menit) || 90,
+            tambahanSesi: Number(sesi.Tambahan_Menit) || 0,
+            tambahanPeserta: Number(pst.Tambahan_Menit) || 0,
+            waktuMulaiPeserta: pst.Waktu_Mulai || '',
+            waktuSelesaiSesi: sesi.Waktu_Selesai || '',
+            statusPeserta: pst.Status_Ujian || '',
+            modeWaktu: cfg.MODE_WAKTU_UJIAN || 'FLEKSIBEL',
+            peringatanMenit: Number(cfg.PERINGATAN_WAKTU_MENIT) || 10,
+            minSubmitMenit: Number(cfg.MIN_WAKTU_SUBMIT_MENIT) || 0,
+            autoSubmitHabis: String(cfg.AUTO_SUBMIT_HABIS || 'TRUE').toUpperCase() !== 'FALSE',
+            tampilkanTimer: String(cfg.TAMPILKAN_TIMER_PESERTA || 'TRUE').toUpperCase() !== 'FALSE',
+            broadcast: Store.cbtState.broadcast || ''
+          } : null
+        };
+      }
+
+      case 'aturWaktuSesi': {
+        const id = String(data.ID_Sesi || '');
+        const s = (db.sesiUjian || []).find(x => x.ID_Sesi === id);
+        if (!s) return { success: false, message: 'Sesi tidak ditemukan.' };
+        if (data.Durasi_Menit !== undefined) s.Durasi_Menit = Math.min(720, Math.max(1, Number(data.Durasi_Menit) || 90));
+        if (data.Waktu_Mulai !== undefined) s.Waktu_Mulai = String(data.Waktu_Mulai || '');
+        if (data.Waktu_Selesai !== undefined) s.Waktu_Selesai = String(data.Waktu_Selesai || '');
+        if (data.deltaMenit !== undefined) {
+          s.Tambahan_Menit = Math.max(0, Math.min(300, (Number(s.Tambahan_Menit) || 0) + (Number(data.deltaMenit) || 0)));
+        } else if (data.Tambahan_Menit !== undefined) {
+          s.Tambahan_Menit = Math.max(0, Math.min(300, Number(data.Tambahan_Menit) || 0));
+        }
+        db.logAudit.unshift({
+          Timestamp: now,
+          ID_User: Store.session ? Store.session.uid : 'ADMIN',
+          Role: 'ADMIN_PANITIA',
+          Aksi: 'ATUR_WAKTU_SESI',
+          Detail_Perubahan: JSON.stringify({ ID_Sesi: id, Durasi_Menit: s.Durasi_Menit, Tambahan_Menit: s.Tambahan_Menit })
+        });
+        Store.persistData();
+        return { success: true, item: s, message: `Pengaturan waktu sesi ${id} diperbarui.` };
+      }
+
+      case 'tambahWaktuPeserta': {
+        const id = String(data.ID_Peserta || '');
+        const p = (db.peserta || []).find(x => x.ID_Peserta === id);
+        if (!p) return { success: false, message: 'Peserta tidak ditemukan.' };
+        if (data.deltaMenit !== undefined) {
+          p.Tambahan_Menit = Math.max(0, Math.min(240, (Number(p.Tambahan_Menit) || 0) + (Number(data.deltaMenit) || 0)));
+        } else if (data.Tambahan_Menit !== undefined) {
+          p.Tambahan_Menit = Math.max(0, Math.min(240, Number(data.Tambahan_Menit) || 0));
+        }
+        db.logAudit.unshift({
+          Timestamp: now,
+          ID_User: Store.session ? Store.session.uid : 'ADMIN',
+          Role: 'ADMIN_PANITIA',
+          Aksi: 'TAMBAH_WAKTU_PESERTA',
+          Detail_Perubahan: JSON.stringify({ ID_Peserta: id, Tambahan_Menit: p.Tambahan_Menit })
+        });
+        Store.persistData();
+        return { success: true, ID_Peserta: id, Tambahan_Menit: p.Tambahan_Menit, message: `Tambahan waktu peserta diatur ke +${p.Tambahan_Menit} menit.` };
+      }
+
       case 'laporPindahTab':
       case 'kumpulkanUjian':
       case 'bekukanPesertaUjian':
@@ -910,13 +1015,14 @@
       case 'resetSesiUjian': {
         const id = String(data.ID_Sesi || '');
         const sesi = (db.sesiUjian || []).find(s => s.ID_Sesi === id);
-        if (sesi) { sesi.Status_Sesi = 'Draft'; sesi.Waktu_Selesai = ''; }
+        if (sesi) { sesi.Status_Sesi = 'Draft'; sesi.Waktu_Selesai = ''; sesi.Tambahan_Menit = 0; }
         (db.peserta || []).forEach(p => {
           if (p.ID_Sesi === id) {
             p.Status_Ujian = 'Belum Mulai';
             p.Waktu_Mulai = '';
             p.Waktu_Selesai = '';
             p.Jumlah_Pindah_Tab = 0;
+            p.Tambahan_Menit = 0;
           }
         });
         db.jawabanHasil = (db.jawabanHasil || []).filter(h => h.ID_Sesi !== id);
@@ -992,6 +1098,7 @@
     'bank-soal': 'Bank Soal & Import CSV',
     'master-jenis': 'Master Jenis Soal',
     'sesi-token': 'Sesi & Token Ujian',
+    'waktu-ujian': 'Pengaturan Waktu Ujian',
     'peserta-lpbh': 'Data Peserta & LPBH',
     'monitor-live': 'Live Proctoring & Monitoring',
     'laporan-ba': 'Laporan Peringkat & Berita Acara',
@@ -1142,6 +1249,7 @@
     // Proteksi RBAC rute klien
     const restricted = {
       'sesi-token': ['ADMIN_PANITIA'],
+      'waktu-ujian': ['ADMIN_PANITIA'],
       'peserta-lpbh': ['ADMIN_PANITIA'],
       'bank-soal': ['ADMIN_PANITIA', 'PENGUJI'],
       'master-jenis': ['ADMIN_PANITIA', 'PENGUJI'],
@@ -1204,6 +1312,7 @@
       case 'bank-soal': renderBankSoal(); break;
       case 'master-jenis': renderMasterJenis(); break;
       case 'sesi-token': renderSesiToken(); break;
+      case 'waktu-ujian': renderWaktuUjian(); break;
       case 'peserta-lpbh': renderPesertaLpbh(); break;
       case 'monitor-live': renderMonitorLive(); break;
       case 'laporan-ba': renderLaporanBa(); break;
@@ -2609,17 +2718,22 @@
     const headerTabs = `
       <div class="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <span class="badge badge-info mb-2">PENGATURAN SISTEM, HAK AKSES &amp; TAMPILAN</span>
-          <h1 class="text-xl font-bold text-navy mt-1">${pengaturanSubTab === 'branding' ? 'Pengaturan Logo &amp; Identitas Aplikasi' : (pengaturanSubTab === 'footer' ? 'Pengaturan Footer Aplikasi' : 'Pengaturan User &amp; Pembagian Role')}</h1>
-          <p class="text-xs text-muted mt-1">${pengaturanSubTab === 'branding'
-            ? 'Ubah gambar logo, judul utama, dan subjudul aplikasi yang tampil di sidebar dan halaman login.'
-            : (pengaturanSubTab === 'footer'
-              ? 'Sesuaikan informasi website, kontak sekretariat, teks hak cipta, atau sembunyikan bilah footer resmi di bagian bawah aplikasi.'
-              : 'Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun.')}</p>
+          <span class="badge badge-info mb-2">PENGATURAN SISTEM, HAK AKSES, WAKTU &amp; TAMPILAN</span>
+          <h1 class="text-xl font-bold text-navy mt-1">${pengaturanSubTab === 'waktu' ? 'Pengaturan Waktu Ujian Fleksibel' : (pengaturanSubTab === 'branding' ? 'Pengaturan Logo &amp; Identitas Aplikasi' : (pengaturanSubTab === 'footer' ? 'Pengaturan Footer Aplikasi' : 'Pengaturan User &amp; Pembagian Role'))}</h1>
+          <p class="text-xs text-muted mt-1">${pengaturanSubTab === 'waktu'
+            ? 'Atur durasi per sesi, jadwal buka–tutup, mode perhitungan timer, tambahan waktu darurat real-time, serta aturan hitung mundur ruang CBT.'
+            : (pengaturanSubTab === 'branding'
+              ? 'Ubah gambar logo, judul utama, dan subjudul aplikasi yang tampil di sidebar dan halaman login.'
+              : (pengaturanSubTab === 'footer'
+                ? 'Sesuaikan informasi website, kontak sekretariat, teks hak cipta, atau sembunyikan bilah footer resmi di bagian bawah aplikasi.'
+                : 'Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun.'))}</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button type="button" class="btn btn-sm ${pengaturanSubTab === 'users' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="users">
             <span class="material-symbols-outlined" style="font-size:16px;">manage_accounts</span> Pengaturan User
+          </button>
+          <button type="button" class="btn btn-sm ${pengaturanSubTab === 'waktu' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="waktu">
+            <span class="material-symbols-outlined" style="font-size:16px;">schedule</span> Waktu Ujian
           </button>
           <button type="button" class="btn btn-sm ${pengaturanSubTab === 'branding' ? 'btn-primary' : 'btn-secondary'}" data-pengaturan-tab="branding">
             <span class="material-symbols-outlined" style="font-size:16px;">palette</span> Logo &amp; Judul
@@ -2630,6 +2744,18 @@
         </div>
       </div>
     `;
+
+    if (pengaturanSubTab === 'waktu') {
+      el.innerHTML = `<div class="flex flex-col gap-5">${headerTabs}<div id="pengaturan-waktu-mount"></div></div>`;
+      el.querySelectorAll('[data-pengaturan-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pengaturanSubTab = btn.getAttribute('data-pengaturan-tab');
+          renderPengaturan();
+        });
+      });
+      renderWaktuUjianPanel(document.getElementById('pengaturan-waktu-mount'), { embedded: true });
+      return;
+    }
 
     if (pengaturanSubTab === 'branding') {
       const p = (Store.data && Store.data.pengaturan) || {};
@@ -3168,9 +3294,14 @@
             <h1 class="text-xl font-bold text-navy mt-1">Manajemen Sesi Ujian &amp; Generator Token</h1>
             <p class="text-xs text-muted mt-1">Atur durasi waktu mundur (countdown), pengacakan soal/opsi, ambang batas kelulusan, dan rotasi Token Ujian.</p>
           </div>
-          <button type="button" id="btn-new-sesi" class="btn btn-primary">
-            <span class="material-symbols-outlined" style="font-size:18px;">add_circle</span> + Buat Sesi Ujian Baru
-          </button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" id="btn-jump-waktu-ujian" class="btn btn-secondary">
+              <span class="material-symbols-outlined" style="font-size:18px;">schedule</span> Atur Waktu Ujian
+            </button>
+            <button type="button" id="btn-new-sesi" class="btn btn-primary">
+              <span class="material-symbols-outlined" style="font-size:18px;">add_circle</span> + Buat Sesi Ujian Baru
+            </button>
+          </div>
         </div>
 
         ${active ? `
@@ -3179,7 +3310,13 @@
               <div>
                 <span class="badge badge-success mb-2">TOKEN SESI AKTIF SAAT INI</span>
                 <h2 class="text-lg font-bold text-navy">${esc(active.Nama_Seleksi)} (${esc(active.ID_Sesi)})</h2>
-                <p class="text-xs text-muted mt-1">Durasi: <b>${esc(active.Durasi_Menit)} Menit</b> • Passing Grade: <b>${esc(active.Passing_Grade)}</b> • Randomizer Soal: <b>${esc(active.Acak_Urutan_Soal)}</b></p>
+                <p class="text-xs text-muted mt-1">
+                  Durasi: <b>${esc(active.Durasi_Menit)} Menit</b>${Number(active.Tambahan_Menit) > 0 ? ` <span class="badge badge-warning">+${esc(active.Tambahan_Menit)} mnt</span>` : ''}
+                  • Passing Grade: <b>${esc(active.Passing_Grade)}</b>
+                  • Randomizer Soal: <b>${esc(active.Acak_Urutan_Soal)}</b>
+                  ${active.Waktu_Mulai ? `• Mulai: <b>${formatDateTime(active.Waktu_Mulai)}</b>` : ''}
+                  ${active.Waktu_Selesai ? `• Tutup: <b>${formatDateTime(active.Waktu_Selesai)}</b>` : ''}
+                </p>
               </div>
               <div class="flex items-center gap-3 flex-wrap">
                 <div class="code-token" style="font-size:24px; padding:10px 20px; border-radius:12px; background:#FFFFFF; border:2px solid var(--gold); color:var(--navy);">
@@ -3218,7 +3355,10 @@
                       <div class="font-bold">${esc(s.Nama_Seleksi)}</div>
                       <div class="text-xs text-muted">T.A. ${esc(s.Tahun_Anggaran)}</div>
                     </td>
-                    <td>${esc(s.Durasi_Menit)} Menit • PG ${esc(s.Passing_Grade)}</td>
+                    <td>
+                      <div><b>${esc(s.Durasi_Menit)} Menit</b>${Number(s.Tambahan_Menit) > 0 ? ` <span class="badge badge-warning">+${esc(s.Tambahan_Menit)}m</span>` : ''} • PG ${esc(s.Passing_Grade)}</div>
+                      <div class="text-xs text-muted">${s.Waktu_Mulai ? formatDateTime(s.Waktu_Mulai) : 'Bebas mulai'} &rarr; ${s.Waktu_Selesai ? formatDateTime(s.Waktu_Selesai) : 'Tanpa batas tutup'}</div>
+                    </td>
                     <td><span class="code-token badge badge-warning" style="font-size:12px;">${esc(s.Token_Ujian)}</span></td>
                     <td class="text-xs">Soal: ${esc(s.Acak_Urutan_Soal)} / Opsi: ${esc(s.Acak_Opsi_PG)}</td>
                     <td><span class="badge ${s.Status_Sesi === 'Aktif' ? 'badge-success' : (s.Status_Sesi === 'Draft' ? 'badge-warning' : 'badge-neutral')}">${esc(s.Status_Sesi)}</span></td>
@@ -3240,6 +3380,8 @@
     `;
 
     document.getElementById('btn-new-sesi').addEventListener('click', () => openSesiModal(null));
+    const btnJumpWaktu = document.getElementById('btn-jump-waktu-ujian');
+    if (btnJumpWaktu) btnJumpWaktu.addEventListener('click', () => navigate('waktu-ujian'));
     el.querySelectorAll('[data-copy-token]').forEach(btn => {
       btn.addEventListener('click', () => {
         navigator.clipboard.writeText(btn.getAttribute('data-copy-token'));
@@ -3317,12 +3459,40 @@
     });
   }
 
+  function toLocalDatetimeInput(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function fromLocalDatetimeInput(val) {
+    const clean = String(val || '').trim();
+    if (!clean) return '';
+    const d = new Date(clean);
+    return isNaN(d.getTime()) ? '' : d.toISOString();
+  }
+
+  function formatDurationHuman(totalMin) {
+    const m = Math.max(0, Number(totalMin) || 0);
+    const jam = Math.floor(m / 60);
+    const sisa = m % 60;
+    if (jam && sisa) return `${jam} jam ${sisa} menit`;
+    if (jam) return `${jam} jam`;
+    return `${sisa} menit`;
+  }
+
   function openSesiModal(existing) {
+    const defaultDurasi = Number((Store.data && Store.data.pengaturan && Store.data.pengaturan.DURASI_DEFAULT_MENIT) || 90);
     const s = existing || {
       ID_Sesi: 'SESI-2026-0' + (Store.data.sesiUjian.length + 1),
       Nama_Seleksi: 'Seleksi Kompetensi Posbakum PTUN',
       Tahun_Anggaran: '2026',
-      Durasi_Menit: 90,
+      Waktu_Mulai: new Date().toISOString(),
+      Waktu_Selesai: '',
+      Durasi_Menit: defaultDurasi,
+      Tambahan_Menit: 0,
       Token_Ujian: 'PTUN-' + Math.floor(1000 + Math.random() * 9000) + '-KT',
       Passing_Grade: 75,
       Acak_Urutan_Soal: 'TRUE',
@@ -3342,16 +3512,27 @@
           </div>
           <div class="form-group"><label class="form-label">Nama Seleksi / Gelombang</label><input name="Nama_Seleksi" class="form-control" value="${esc(s.Nama_Seleksi)}" required /></div>
           <div class="grid-3">
-            <div class="form-group"><label class="form-label">Durasi (Menit)</label><input type="number" name="Durasi_Menit" min="10" max="300" class="form-control" value="${esc(s.Durasi_Menit)}" required /></div>
+            <div class="form-group"><label class="form-label">Durasi (Menit)</label><input type="number" name="Durasi_Menit" min="1" max="720" class="form-control" value="${esc(s.Durasi_Menit)}" required /></div>
+            <div class="form-group"><label class="form-label">Tambahan Waktu (Mnt)</label><input type="number" name="Tambahan_Menit" min="0" max="300" class="form-control" value="${esc(Number(s.Tambahan_Menit) || 0)}" /></div>
             <div class="form-group"><label class="form-label">Passing Grade</label><input type="number" name="Passing_Grade" min="1" max="100" class="form-control" value="${esc(s.Passing_Grade)}" required /></div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Jadwal Waktu Mulai (Opsional)</label>
+              <input type="datetime-local" name="Waktu_Mulai_Local" class="form-control" value="${esc(toLocalDatetimeInput(s.Waktu_Mulai))}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Jadwal Waktu Selesai / Tutup (Opsional)</label>
+              <input type="datetime-local" name="Waktu_Selesai_Local" class="form-control" value="${esc(toLocalDatetimeInput(s.Waktu_Selesai))}" />
+            </div>
+          </div>
+          <div class="grid-3">
             <div class="form-group">
               <label class="form-label">Status Sesi</label>
               <select name="Status_Sesi" class="form-control">
                 ${['Draft', 'Aktif', 'Selesai'].map(st => `<option value="${st}" ${s.Status_Sesi === st ? 'selected' : ''}>${st}</option>`).join('')}
               </select>
             </div>
-          </div>
-          <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Acak Urutan Soal</label>
               <select name="Acak_Urutan_Soal" class="form-control">
@@ -3360,7 +3541,7 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Acak Opsi Pilihan Ganda</label>
+              <label class="form-label">Acak Opsi PG</label>
               <select name="Acak_Opsi_PG" class="form-control">
                 <option value="TRUE" ${String(s.Acak_Opsi_PG) !== 'FALSE' ? 'selected' : ''}>Ya (Direkomendasikan)</option>
                 <option value="FALSE" ${String(s.Acak_Opsi_PG) === 'FALSE' ? 'selected' : ''}>Tidak</option>
@@ -3377,9 +3558,21 @@
     `);
     document.getElementById('form-modal-sesi').addEventListener('submit', async e => {
       e.preventDefault();
-      const item = Object.fromEntries(new FormData(e.target).entries());
-      item.Durasi_Menit = Number(item.Durasi_Menit) || 90;
-      item.Passing_Grade = Number(item.Passing_Grade) || 75;
+      const raw = Object.fromEntries(new FormData(e.target).entries());
+      const item = {
+        ID_Sesi: raw.ID_Sesi,
+        Tahun_Anggaran: raw.Tahun_Anggaran,
+        Nama_Seleksi: raw.Nama_Seleksi,
+        Durasi_Menit: Math.min(720, Math.max(1, Number(raw.Durasi_Menit) || 90)),
+        Tambahan_Menit: Math.max(0, Math.min(300, Number(raw.Tambahan_Menit) || 0)),
+        Waktu_Mulai: fromLocalDatetimeInput(raw.Waktu_Mulai_Local),
+        Waktu_Selesai: fromLocalDatetimeInput(raw.Waktu_Selesai_Local),
+        Passing_Grade: Number(raw.Passing_Grade) || 75,
+        Status_Sesi: raw.Status_Sesi,
+        Acak_Urutan_Soal: raw.Acak_Urutan_Soal,
+        Acak_Opsi_PG: raw.Acak_Opsi_PG,
+        Token_Ujian: raw.Token_Ujian
+      };
       const idx = Store.data.sesiUjian.findIndex(x => x.ID_Sesi === item.ID_Sesi);
       if (idx > -1) Store.data.sesiUjian[idx] = Object.assign(Store.data.sesiUjian[idx], item);
       else Store.data.sesiUjian.unshift(item);
@@ -3388,6 +3581,523 @@
       renderSesiToken();
       toast('Konfigurasi sesi ujian disimpan!', 'success');
       await api('simpanSesiUjian', item);
+    });
+  }
+
+  // ==========================================================================
+  // 12B. RENDER VIEW 4B: PENGATURAN WAKTU UJIAN FLEKSIBEL
+  // ==========================================================================
+  let waktuClockInterval = null;
+  let waktuPesertaSesiFilter = '';
+  let waktuPesertaSearch = '';
+
+  function startWaktuLiveClock(clockEl, zona) {
+    if (waktuClockInterval) clearInterval(waktuClockInterval);
+    const tick = () => {
+      if (!clockEl || !document.body.contains(clockEl)) {
+        clearInterval(waktuClockInterval);
+        waktuClockInterval = null;
+        return;
+      }
+      const now = new Date();
+      const tgl = now.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      const jam = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+      clockEl.textContent = `${tgl} • ${jam} ${zona || 'WIB'}`;
+    };
+    tick();
+    waktuClockInterval = setInterval(tick, 1000);
+  }
+
+  function renderWaktuUjian() {
+    const el = document.getElementById('view-waktu-ujian');
+    if (!el) return;
+    renderWaktuUjianPanel(el, { embedded: false });
+  }
+
+  function renderWaktuUjianPanel(el, opts = {}) {
+    if (!el) return;
+    const p = (Store.data && Store.data.pengaturan) || {};
+    const sesiList = (Store.data && Store.data.sesiUjian) || [];
+    const pesertaAll = (Store.data && Store.data.peserta) || [];
+
+    const durasiDef = Number(p.DURASI_DEFAULT_MENIT) || 90;
+    const modeWaktu = p.MODE_WAKTU_UJIAN || 'FLEKSIBEL';
+    const cekJadwal = String(p.CEK_JADWAL_LOGIN || 'FALSE').toUpperCase() === 'TRUE';
+    const toleransiTelat = Math.max(0, Number(p.TOLERANSI_TELAT_MENIT) || 0);
+    const peringatanMnt = Math.max(1, Number(p.PERINGATAN_WAKTU_MENIT) || 10);
+    const minSubmitMnt = Math.max(0, Number(p.MIN_WAKTU_SUBMIT_MENIT) || 0);
+    const autoSubmit = String(p.AUTO_SUBMIT_HABIS || 'TRUE').toUpperCase() !== 'FALSE';
+    const tampilTimer = String(p.TAMPILKAN_TIMER_PESERTA || 'TRUE').toUpperCase() !== 'FALSE';
+    const zonaWaktu = p.ZONA_WAKTU_UJIAN || 'WIB';
+
+    const presets = [15, 30, 45, 60, 90, 120, 150, 180];
+
+    const filteredPeserta = pesertaAll.filter(ps => {
+      if (waktuPesertaSesiFilter && String(ps.ID_Sesi) !== waktuPesertaSesiFilter) return false;
+      if (waktuPesertaSearch) {
+        const hay = `${ps.Nama_Lengkap} ${ps.Kode_Login} ${ps.Asal_LPBH}`.toLowerCase();
+        if (!hay.includes(waktuPesertaSearch.toLowerCase())) return false;
+      }
+      return true;
+    }).sort((a, b) => {
+      const rank = st => (st === 'Mengerjakan' ? 0 : (st === 'Belum Mulai' ? 1 : 2));
+      return rank(a.Status_Ujian) - rank(b.Status_Ujian);
+    });
+
+    const activeSesiCount = sesiList.filter(s => s.Status_Sesi === 'Aktif').length;
+    const totalExtraActive = sesiList.reduce((acc, s) => acc + (Number(s.Tambahan_Menit) || 0), 0);
+
+    el.innerHTML = `
+      <div class="flex flex-col gap-5">
+        ${!opts.embedded ? `
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <span class="badge badge-warning mb-2">KONTROL TIMER &amp; JADWAL FLEKSIBEL</span>
+              <h1 class="text-xl font-bold text-navy mt-1">Pengaturan Waktu Ujian</h1>
+              <p class="text-xs text-muted mt-1">Atur durasi per sesi, jadwal buka–tutup, mode perhitungan timer, tambahan waktu darurat real-time, serta aturan hitung mundur ruang CBT.</p>
+            </div>
+            <div class="time-clock-pill">
+              <span class="material-symbols-outlined" style="font-size:18px; color:#FDE68A;">schedule</span>
+              <span id="waktu-live-clock" class="code-token">Memuat jam...</span>
+            </div>
+          </div>
+        ` : `
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs text-muted">Semua perubahan waktu sesi &amp; tambahan waktu darurat akan tersinkron otomatis ke layar CBT peserta.</span>
+            <div class="time-clock-pill">
+              <span class="material-symbols-outlined" style="font-size:18px; color:#FDE68A;">schedule</span>
+              <span id="waktu-live-clock" class="code-token">Memuat jam...</span>
+            </div>
+          </div>
+        `}
+
+        <!-- Ringkasan Status Waktu Aktif -->
+        <div class="grid-3">
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">Mode Perhitungan Timer</div>
+            <div class="text-sm font-bold text-navy mt-1">${modeWaktu === 'IKUTI_JADWAL' ? 'Batas Akhir Jadwal (Serentak)' : 'Fleksibel per Peserta'}</div>
+            <div class="text-xs text-muted mt-1">Durasi default sesi baru: <b>${durasiDef} menit</b> (${formatDurationHuman(durasiDef)})</div>
+          </div>
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">Validasi Jadwal Saat Login</div>
+            <div class="text-sm font-bold ${cekJadwal ? 'text-emerald' : 'text-navy'} mt-1">${cekJadwal ? 'Aktif — Ketat Sesuai Jadwal' : 'Fleksibel — Berdasarkan Status Aktif'}</div>
+            <div class="text-xs text-muted mt-1">Toleransi telat: <b>${toleransiTelat > 0 ? toleransiTelat + ' menit' : 'Tanpa batas'}</b> • Zona: <b>${esc(zonaWaktu)}</b></div>
+          </div>
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">Aturan Ruang CBT &amp; Ekstensi</div>
+            <div class="text-sm font-bold text-navy mt-1">${activeSesiCount} Sesi Aktif ${totalExtraActive > 0 ? `• +${totalExtraActive} mnt Ekstra` : ''}</div>
+            <div class="text-xs text-muted mt-1">Peringatan: <b>${peringatanMnt} mnt</b> • Min. submit: <b>${minSubmitMnt > 0 ? minSubmitMnt + ' mnt' : 'Bebas'}</b></div>
+          </div>
+        </div>
+
+        <!-- BAGIAN 1: KONTROL WAKTU FLEKSIBEL PER SESI -->
+        <div class="card flex flex-col gap-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-navy">1. Pengaturan Durasi, Jadwal &amp; Tambahan Waktu per Sesi</h2>
+              <p class="text-xs text-muted mt-1">Pilih preset cepat atau isi durasi bebas (1–720 menit), atur jendela buka–tutup, atau berikan tambahan waktu darurat secara instan.</p>
+            </div>
+            <button type="button" id="btn-waktu-goto-sesi" class="btn btn-sm btn-secondary">
+              <span class="material-symbols-outlined" style="font-size:16px;">key</span> Kelola Daftar Sesi &amp; Token
+            </button>
+          </div>
+
+          ${!sesiList.length ? `
+            <div class="text-xs text-muted" style="padding:18px; border-radius:10px; background:var(--surface-low); text-align:center;">
+              Belum ada sesi ujian terdaftar. Buat sesi terlebih dahulu di menu <b>Sesi &amp; Token Ujian</b>.
+            </div>
+          ` : `
+            <div class="flex flex-col gap-4">
+              ${sesiList.map(s => {
+                const dur = Number(s.Durasi_Menit) || 90;
+                const extra = Number(s.Tambahan_Menit) || 0;
+                const totalEff = dur + extra;
+                const isAct = s.Status_Sesi === 'Aktif';
+                return `
+                  <form class="time-session-card ${isAct ? 'active-session' : ''} flex flex-col gap-3" data-form-waktu-sesi="${esc(s.ID_Sesi)}">
+                    <div class="flex items-center justify-between flex-wrap gap-2">
+                      <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <span class="code-token badge badge-neutral">${esc(s.ID_Sesi)}</span>
+                          <span class="badge ${isAct ? 'badge-success' : (s.Status_Sesi === 'Draft' ? 'badge-warning' : 'badge-neutral')}">${esc(s.Status_Sesi)}</span>
+                          <span class="badge badge-info">Total Efektif: ${totalEff} mnt (${formatDurationHuman(totalEff)})</span>
+                          ${extra > 0 ? `<span class="badge badge-warning">Ekstra +${extra} mnt</span>` : ''}
+                        </div>
+                        <div class="font-bold text-navy mt-1">${esc(s.Nama_Seleksi)}</div>
+                      </div>
+                      <button type="submit" class="btn btn-sm btn-primary">
+                        <span class="material-symbols-outlined" style="font-size:16px;">save</span> Simpan Waktu Sesi
+                      </button>
+                    </div>
+
+                    <!-- Preset Durasi Sekali Klik -->
+                    <div class="flex flex-col gap-2">
+                      <span class="text-xs font-semibold text-navy">Pilih Cepat Durasi Ujian:</span>
+                      <div class="time-preset-group">
+                        ${presets.map(m => `
+                          <button type="button" class="time-preset-btn ${dur === m ? 'active' : ''}" data-preset-sesi="${esc(s.ID_Sesi)}" data-preset-min="${m}">${m} mnt</button>
+                        `).join('')}
+                      </div>
+                    </div>
+
+                    <div class="grid-3">
+                      <div class="form-group">
+                        <label class="form-label">Durasi Ujian Bebas (Menit)</label>
+                        <input type="number" name="Durasi_Menit" min="1" max="720" class="form-control" value="${dur}" required />
+                        <span class="text-xs text-muted">Setara: <b data-human-dur="${esc(s.ID_Sesi)}">${formatDurationHuman(dur)}</b></span>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Jadwal Buka / Mulai (${esc(zonaWaktu)})</label>
+                        <input type="datetime-local" name="Waktu_Mulai_Local" class="form-control" value="${esc(toLocalDatetimeInput(s.Waktu_Mulai))}" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Jadwal Tutup / Selesai (${esc(zonaWaktu)})</label>
+                        <input type="datetime-local" name="Waktu_Selesai_Local" class="form-control" value="${esc(toLocalDatetimeInput(s.Waktu_Selesai))}" />
+                      </div>
+                    </div>
+
+                    <!-- Aksi Cepat Jadwal & Tambahan Waktu Darurat -->
+                    <div class="flex items-center justify-between flex-wrap gap-3" style="padding:10px 12px; border-radius:10px; background:var(--surface-low);">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-semibold text-navy">Pintasan Jadwal:</span>
+                        <button type="button" class="btn btn-sm btn-soft" data-quick-schedule="now" data-sesi-id="${esc(s.ID_Sesi)}">Buka Sekarang</button>
+                        <button type="button" class="btn btn-sm btn-soft" data-quick-schedule="auto-end" data-sesi-id="${esc(s.ID_Sesi)}">Tutup = Mulai + Durasi</button>
+                        <button type="button" class="btn btn-sm btn-soft" data-quick-schedule="clear-end" data-sesi-id="${esc(s.ID_Sesi)}">Bebas Batas Tutup</button>
+                      </div>
+                      <div class="flex items-center gap-1 flex-wrap">
+                        <span class="text-xs font-semibold text-navy mr-1">Ekstra Darurat:</span>
+                        <button type="button" class="time-ext-chip" data-ext-sesi="${esc(s.ID_Sesi)}" data-ext-delta="5">+5m</button>
+                        <button type="button" class="time-ext-chip" data-ext-sesi="${esc(s.ID_Sesi)}" data-ext-delta="10">+10m</button>
+                        <button type="button" class="time-ext-chip" data-ext-sesi="${esc(s.ID_Sesi)}" data-ext-delta="15">+15m</button>
+                        <button type="button" class="time-ext-chip" data-ext-sesi="${esc(s.ID_Sesi)}" data-ext-delta="30">+30m</button>
+                        ${extra > 0 ? `<button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-ext-sesi="${esc(s.ID_Sesi)}" data-ext-reset="1">Reset +0</button>` : ''}
+                      </div>
+                    </div>
+                    <input type="hidden" name="Tambahan_Menit" value="${extra}" />
+                  </form>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <!-- BAGIAN 2: KEBIJAKAN TIMER & ATURAN WAKTU GLOBAL -->
+        <div class="card">
+          <div class="mb-3">
+            <h2 class="text-sm font-bold text-navy">2. Kebijakan Timer &amp; Aturan Waktu Global (Ruang CBT)</h2>
+            <p class="text-xs text-muted mt-1">Aturan global berikut berlaku pada gerbang login peserta dan perilaku timer di ruang ujian CBT.</p>
+          </div>
+          <form id="form-kebijakan-waktu" class="flex flex-col gap-4">
+            <div class="grid-3">
+              <div class="form-group">
+                <label class="form-label">Durasi Default Sesi Baru (Menit)</label>
+                <input type="number" name="DURASI_DEFAULT_MENIT" min="1" max="720" class="form-control" value="${durasiDef}" required />
+                <span class="text-xs text-muted">Nilai awal saat membuat sesi ujian baru.</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Mode Perhitungan Timer Ujian</label>
+                <select name="MODE_WAKTU_UJIAN" class="form-control">
+                  <option value="FLEKSIBEL" ${modeWaktu !== 'IKUTI_JADWAL' ? 'selected' : ''}>Fleksibel per Peserta (Durasi penuh sejak mulai)</option>
+                  <option value="IKUTI_JADWAL" ${modeWaktu === 'IKUTI_JADWAL' ? 'selected' : ''}>Batas Akhir Jadwal (Selesai serentak di Waktu Tutup)</option>
+                </select>
+                <span class="text-xs text-muted">Pilih apakah peserta selalu mendapat durasi penuh atau dipotong jam tutup sesi.</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Zona Waktu Resmi</label>
+                <select name="ZONA_WAKTU_UJIAN" class="form-control">
+                  ${['WIB', 'WITA', 'WIT'].map(z => `<option value="${z}" ${zonaWaktu === z ? 'selected' : ''}>${z}</option>`).join('')}
+                </select>
+                <span class="text-xs text-muted">Label zona waktu pada jadwal &amp; notifikasi ujian.</span>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label class="form-label">Validasi Jadwal Saat Login Peserta</label>
+                <select name="CEK_JADWAL_LOGIN" class="form-control">
+                  <option value="FALSE" ${!cekJadwal ? 'selected' : ''}>Fleksibel (Cukup Status Sesi = Aktif)</option>
+                  <option value="TRUE" ${cekJadwal ? 'selected' : ''}>Ketat (Wajib dalam rentang Mulai–Selesai)</option>
+                </select>
+                <span class="text-xs text-muted">Jika Ketat, peserta ditolak login sebelum Waktu Mulai atau sesudah Waktu Selesai.</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Toleransi Keterlambatan Masuk (Menit)</label>
+                <input type="number" name="TOLERANSI_TELAT_MENIT" min="0" max="240" class="form-control" value="${toleransiTelat}" />
+                <span class="text-xs text-muted">Isi <b>0</b> untuk tanpa batas keterlambatan (berlaku saat Validasi Jadwal Ketat).</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Peringatan Sisa Waktu Kritis (Menit)</label>
+                <input type="number" name="PERINGATAN_WAKTU_MENIT" min="1" max="120" class="form-control" value="${peringatanMnt}" required />
+                <span class="text-xs text-muted">Timer berubah merah &amp; memunculkan peringatan saat sisa waktu menyentuh angka ini.</span>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label class="form-label">Minimal Waktu Sebelum Kumpulkan (Menit)</label>
+                <input type="number" name="MIN_WAKTU_SUBMIT_MENIT" min="0" max="240" class="form-control" value="${minSubmitMnt}" />
+                <span class="text-xs text-muted">Isi <b>0</b> agar peserta boleh kumpulkan kapan saja.</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Tindakan Saat Waktu Habis (00:00:00)</label>
+                <select name="AUTO_SUBMIT_HABIS" class="form-control">
+                  <option value="TRUE" ${autoSubmit ? 'selected' : ''}>Auto-Submit Otomatis (Direkomendasikan)</option>
+                  <option value="FALSE" ${!autoSubmit ? 'selected' : ''}>Kunci Jawaban &amp; Tunggu Peserta Klik Kumpulkan</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Tampilan Timer di Layar Peserta</label>
+                <select name="TAMPILKAN_TIMER_PESERTA" class="form-control">
+                  <option value="TRUE" ${tampilTimer ? 'selected' : ''}>Tampilkan Hitung Mundur Timer</option>
+                  <option value="FALSE" ${!tampilTimer ? 'selected' : ''}>Sembunyikan Angka Timer (Tetap Berjalan)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2 mt-1">
+              <button type="submit" class="btn btn-primary">
+                <span class="material-symbols-outlined" style="font-size:18px;">save</span> Simpan Kebijakan Waktu Global
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- BAGIAN 3: KOMPENSASI TAMBAHAN WAKTU PER-PESERTA -->
+        <div class="card flex flex-col gap-3">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-navy">3. Tambahan Waktu Khusus Per-Peserta (Kompensasi Kendala Teknis)</h2>
+              <p class="text-xs text-muted mt-1">Berikan ekstra waktu individual kepada peserta yang mengalami kendala perangkat/jaringan tanpa mengubah waktu peserta lain.</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="waktu-filter-sesi" class="form-control" style="width:auto; min-width:170px;">
+                <option value="">Semua Sesi</option>
+                ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${waktuPesertaSesiFilter === s.ID_Sesi ? 'selected' : ''}>${esc(s.ID_Sesi)} — ${esc(s.Nama_Seleksi)}</option>`).join('')}
+              </select>
+              <input type="text" id="waktu-search-peserta" class="form-control" style="width:210px;" placeholder="Cari nama / kode peserta..." value="${esc(waktuPesertaSearch)}" />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Peserta &amp; LPBH</th>
+                  <th>Sesi</th>
+                  <th>Status Ujian</th>
+                  <th>Ekstra Waktu</th>
+                  <th class="text-right">Tambahan Cepat</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${!filteredPeserta.length ? `
+                  <tr><td colspan="5" class="text-center text-xs text-muted" style="padding:18px;">Tidak ada peserta yang sesuai filter.</td></tr>
+                ` : filteredPeserta.slice(0, 40).map(ps => {
+                  const extP = Number(ps.Tambahan_Menit) || 0;
+                  const stCls = ps.Status_Ujian === 'Mengerjakan' ? 'badge-warning' : (ps.Status_Ujian === 'Selesai' ? 'badge-success' : 'badge-neutral');
+                  return `
+                    <tr>
+                      <td>
+                        <div class="font-bold">${esc(ps.Nama_Lengkap)}</div>
+                        <div class="text-xs text-muted"><span class="code-token">${esc(ps.Kode_Login)}</span> • ${esc(ps.Asal_LPBH)}</div>
+                      </td>
+                      <td class="code-token text-xs">${esc(ps.ID_Sesi)}</td>
+                      <td><span class="badge ${stCls}">${esc(ps.Status_Ujian)}</span></td>
+                      <td>${extP > 0 ? `<span class="badge badge-warning">+${extP} Menit</span>` : `<span class="text-xs text-muted">Normal (+0)</span>`}</td>
+                      <td class="text-right">
+                        <div class="flex justify-end gap-1 flex-wrap">
+                          <button type="button" class="time-ext-chip" data-ext-pst="${esc(ps.ID_Peserta)}" data-ext-delta="5">+5m</button>
+                          <button type="button" class="time-ext-chip" data-ext-pst="${esc(ps.ID_Peserta)}" data-ext-delta="10">+10m</button>
+                          <button type="button" class="time-ext-chip" data-ext-pst="${esc(ps.ID_Peserta)}" data-ext-delta="15">+15m</button>
+                          <button type="button" class="time-ext-chip" data-ext-pst="${esc(ps.ID_Peserta)}" data-ext-delta="30">+30m</button>
+                          ${extP > 0 ? `<button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-ext-pst="${esc(ps.ID_Peserta)}" data-ext-reset="1">Reset</button>` : ''}
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    startWaktuLiveClock(el.querySelector('#waktu-live-clock'), zonaWaktu);
+
+    const rerenderSelf = () => renderWaktuUjianPanel(el, opts);
+
+    const btnGotoSesi = el.querySelector('#btn-waktu-goto-sesi');
+    if (btnGotoSesi) btnGotoSesi.addEventListener('click', () => navigate('sesi-token'));
+
+    // Preset durasi per sesi
+    el.querySelectorAll('[data-preset-sesi]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sid = btn.getAttribute('data-preset-sesi');
+        const mins = Number(btn.getAttribute('data-preset-min')) || 90;
+        const form = el.querySelector(`[data-form-waktu-sesi="${sid}"]`);
+        if (!form) return;
+        const inp = form.querySelector('input[name="Durasi_Menit"]');
+        if (inp) inp.value = mins;
+        const hum = form.querySelector(`[data-human-dur="${sid}"]`);
+        if (hum) hum.textContent = formatDurationHuman(mins);
+        form.querySelectorAll('[data-preset-sesi]').forEach(b => {
+          b.classList.toggle('active', Number(b.getAttribute('data-preset-min')) === mins);
+        });
+      });
+    });
+
+    // Update label konversi jam/menit saat input durasi diketik manual
+    el.querySelectorAll('[data-form-waktu-sesi]').forEach(form => {
+      const sid = form.getAttribute('data-form-waktu-sesi');
+      const durInp = form.querySelector('input[name="Durasi_Menit"]');
+      if (durInp) {
+        durInp.addEventListener('input', () => {
+          const val = Number(durInp.value) || 0;
+          const hum = form.querySelector(`[data-human-dur="${sid}"]`);
+          if (hum) hum.textContent = formatDurationHuman(val);
+          form.querySelectorAll('[data-preset-sesi]').forEach(b => {
+            b.classList.toggle('active', Number(b.getAttribute('data-preset-min')) === val);
+          });
+        });
+      }
+
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const durasi = Math.min(720, Math.max(1, Number(fd.get('Durasi_Menit')) || 90));
+        const waktuMulai = fromLocalDatetimeInput(fd.get('Waktu_Mulai_Local'));
+        const waktuSelesai = fromLocalDatetimeInput(fd.get('Waktu_Selesai_Local'));
+        const tambahan = Math.max(0, Math.min(300, Number(fd.get('Tambahan_Menit')) || 0));
+
+        if (waktuMulai && waktuSelesai && new Date(waktuSelesai).getTime() <= new Date(waktuMulai).getTime()) {
+          toast('Jadwal Tutup/Selesai harus lebih besar dari Jadwal Mulai.', 'error');
+          return;
+        }
+
+        const target = (Store.data.sesiUjian || []).find(s => String(s.ID_Sesi) === String(sid));
+        if (target) {
+          target.Durasi_Menit = durasi;
+          target.Waktu_Mulai = waktuMulai;
+          target.Waktu_Selesai = waktuSelesai;
+          target.Tambahan_Menit = tambahan;
+          Store.persistData();
+        }
+        rerenderSelf();
+        toast(`Waktu sesi ${sid} diperbarui (${durasi} menit${tambahan > 0 ? ' +' + tambahan + ' mnt ekstra' : ''}).`, 'success');
+        const res = await api('aturWaktuSesi', {
+          ID_Sesi: sid,
+          Durasi_Menit: durasi,
+          Waktu_Mulai: waktuMulai,
+          Waktu_Selesai: waktuSelesai,
+          Tambahan_Menit: tambahan
+        });
+        if (res && !res.success) toast(res.message || 'Gagal menyimpan waktu sesi ke server.', 'error');
+      });
+    });
+
+    // Pintasan jadwal per sesi (Buka Sekarang / Auto Tutup / Bebas Batas)
+    el.querySelectorAll('[data-quick-schedule]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-quick-schedule');
+        const sid = btn.getAttribute('data-sesi-id');
+        const form = el.querySelector(`[data-form-waktu-sesi="${sid}"]`);
+        if (!form) return;
+        const inpMulai = form.querySelector('input[name="Waktu_Mulai_Local"]');
+        const inpSelesai = form.querySelector('input[name="Waktu_Selesai_Local"]');
+        const dur = Math.max(1, Number(form.querySelector('input[name="Durasi_Menit"]').value) || 90);
+
+        if (mode === 'now') {
+          inpMulai.value = toLocalDatetimeInput(new Date().toISOString());
+          toast('Jadwal Buka diisi waktu sekarang. Klik "Simpan Waktu Sesi" untuk menerapkan.', 'info');
+        } else if (mode === 'auto-end') {
+          const baseMs = inpMulai.value ? new Date(inpMulai.value).getTime() : Date.now();
+          if (!inpMulai.value) inpMulai.value = toLocalDatetimeInput(new Date(baseMs).toISOString());
+          inpSelesai.value = toLocalDatetimeInput(new Date(baseMs + dur * 60000).toISOString());
+          toast(`Jadwal Tutup otomatis dihitung (+${dur} menit dari Jadwal Mulai). Klik "Simpan Waktu Sesi".`, 'info');
+        } else if (mode === 'clear-end') {
+          inpSelesai.value = '';
+          toast('Batas Waktu Tutup dikosongkan (bebas). Klik "Simpan Waktu Sesi" untuk menerapkan.', 'info');
+        }
+      });
+    });
+
+    // Tambahan waktu darurat sesi (+5 / +10 / +15 / +30 / Reset)
+    el.querySelectorAll('[data-ext-sesi]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.getAttribute('data-ext-sesi');
+        const isReset = btn.getAttribute('data-ext-reset') === '1';
+        const delta = Number(btn.getAttribute('data-ext-delta')) || 0;
+        const target = (Store.data.sesiUjian || []).find(s => String(s.ID_Sesi) === String(sid));
+        if (!target) return;
+        const nextExtra = isReset ? 0 : Math.min(300, (Number(target.Tambahan_Menit) || 0) + delta);
+        target.Tambahan_Menit = nextExtra;
+        Store.persistData();
+        rerenderSelf();
+        toast(isReset ? `Tambahan waktu sesi ${sid} direset ke +0 menit.` : `Berhasil menambah +${delta} menit untuk sesi ${sid} (Total ekstra: +${nextExtra} mnt).`, 'success');
+        const payload = isReset ? { ID_Sesi: sid, Tambahan_Menit: 0 } : { ID_Sesi: sid, deltaMenit: delta };
+        const res = await api('aturWaktuSesi', payload);
+        if (res && !res.success) toast(res.message || 'Gagal sinkron tambahan waktu sesi.', 'error');
+      });
+    });
+
+    // Simpan kebijakan waktu global
+    const formGlobal = el.querySelector('#form-kebijakan-waktu');
+    if (formGlobal) {
+      formGlobal.addEventListener('submit', async e => {
+        e.preventDefault();
+        const fd = new FormData(formGlobal);
+        const patch = {
+          DURASI_DEFAULT_MENIT: String(Math.min(720, Math.max(1, Number(fd.get('DURASI_DEFAULT_MENIT')) || 90))),
+          MODE_WAKTU_UJIAN: String(fd.get('MODE_WAKTU_UJIAN') || 'FLEKSIBEL'),
+          ZONA_WAKTU_UJIAN: String(fd.get('ZONA_WAKTU_UJIAN') || 'WIB'),
+          CEK_JADWAL_LOGIN: String(fd.get('CEK_JADWAL_LOGIN') || 'FALSE'),
+          TOLERANSI_TELAT_MENIT: String(Math.max(0, Math.min(240, Number(fd.get('TOLERANSI_TELAT_MENIT')) || 0))),
+          PERINGATAN_WAKTU_MENIT: String(Math.max(1, Math.min(120, Number(fd.get('PERINGATAN_WAKTU_MENIT')) || 10))),
+          MIN_WAKTU_SUBMIT_MENIT: String(Math.max(0, Math.min(240, Number(fd.get('MIN_WAKTU_SUBMIT_MENIT')) || 0))),
+          AUTO_SUBMIT_HABIS: String(fd.get('AUTO_SUBMIT_HABIS') || 'TRUE'),
+          TAMPILKAN_TIMER_PESERTA: String(fd.get('TAMPILKAN_TIMER_PESERTA') || 'TRUE')
+        };
+        Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, patch);
+        Store.persistData();
+        rerenderSelf();
+        toast('Kebijakan waktu ujian global berhasil disimpan!', 'success');
+        const res = await api('simpanPengaturan', { pengaturan: patch });
+        if (res && !res.success) toast(res.message || 'Gagal menyinkronkan kebijakan waktu ke server.', 'error');
+      });
+    }
+
+    // Filter & search peserta
+    const fSesi = el.querySelector('#waktu-filter-sesi');
+    if (fSesi) fSesi.addEventListener('change', e => { waktuPesertaSesiFilter = e.target.value; rerenderSelf(); });
+    const fSearch = el.querySelector('#waktu-search-peserta');
+    if (fSearch) {
+      fSearch.addEventListener('input', e => {
+        waktuPesertaSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        rerenderSelf();
+        const nextInp = el.querySelector('#waktu-search-peserta');
+        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+    }
+
+    // Tambahan waktu per peserta
+    el.querySelectorAll('[data-ext-pst]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.getAttribute('data-ext-pst');
+        const isReset = btn.getAttribute('data-ext-reset') === '1';
+        const delta = Number(btn.getAttribute('data-ext-delta')) || 0;
+        const target = (Store.data.peserta || []).find(ps => String(ps.ID_Peserta) === String(pid));
+        if (!target) return;
+        const nextExtra = isReset ? 0 : Math.min(240, (Number(target.Tambahan_Menit) || 0) + delta);
+        target.Tambahan_Menit = nextExtra;
+        Store.persistData();
+        rerenderSelf();
+        toast(isReset ? `Tambahan waktu ${target.Nama_Lengkap} direset ke +0 menit.` : `+${delta} menit diberikan kepada ${target.Nama_Lengkap} (Total ekstra: +${nextExtra} mnt).`, 'success');
+        const payload = isReset ? { ID_Peserta: pid, Tambahan_Menit: 0 } : { ID_Peserta: pid, deltaMenit: delta };
+        const res = await api('tambahWaktuPeserta', payload);
+        if (res && !res.success) toast(res.message || 'Gagal menyinkronkan tambahan waktu peserta.', 'error');
+      });
     });
   }
 
@@ -4541,10 +5251,76 @@
   // ==========================================================================
   // 18. RUANG UJIAN CBT FULL-SCREEN (PESERTA)
   // ==========================================================================
+  function computeCbtRemainingSec(st) {
+    const cfg = st.pengaturan || (Store.data && Store.data.pengaturan) || {};
+    const nowServerMs = Date.now() + (Number(st.serverOffsetMs) || 0);
+    const durasiMnt = Number(st.sesi && st.sesi.Durasi_Menit) || 90;
+    const extraSesiMnt = Number(st.sesi && st.sesi.Tambahan_Menit) || 0;
+    const extraPstMnt = Number(st.peserta && st.peserta.Tambahan_Menit) || 0;
+    const totalDurasiSec = Math.max(60, (durasiMnt + extraSesiMnt + extraPstMnt) * 60);
+
+    let sisaIndividu = totalDurasiSec;
+    if (st.peserta && st.peserta.Waktu_Mulai) {
+      const startMs = new Date(st.peserta.Waktu_Mulai).getTime();
+      if (!isNaN(startMs)) {
+        const elapsed = Math.floor((nowServerMs - startMs) / 1000);
+        sisaIndividu = Math.max(0, totalDurasiSec - Math.max(0, elapsed));
+      }
+    }
+
+    const modeWaktu = String(cfg.MODE_WAKTU_UJIAN || 'FLEKSIBEL');
+    if (modeWaktu === 'IKUTI_JADWAL' && st.sesi && st.sesi.Waktu_Selesai) {
+      const endMs = new Date(st.sesi.Waktu_Selesai).getTime();
+      if (!isNaN(endMs)) {
+        const batasAkhirMs = endMs + (extraSesiMnt + extraPstMnt) * 60000;
+        const sisaJadwal = Math.max(0, Math.floor((batasAkhirMs - nowServerMs) / 1000));
+        return Math.max(0, Math.min(sisaIndividu, sisaJadwal));
+      }
+    }
+    return Math.max(0, sisaIndividu);
+  }
+
+  function applyCbtTimeSync(ts) {
+    const st = Store.cbtState;
+    if (!ts || !st || !st.sesi || !st.peserta || st.sudahSubmit) return;
+    if (ts.serverTime) {
+      const srvMs = new Date(ts.serverTime).getTime();
+      if (!isNaN(srvMs)) st.serverOffsetMs = srvMs - Date.now();
+    }
+    const prevTotal = (Number(st.sesi.Durasi_Menit) || 90) + (Number(st.sesi.Tambahan_Menit) || 0) + (Number(st.peserta.Tambahan_Menit) || 0);
+    if (ts.durasiMenit !== undefined) st.sesi.Durasi_Menit = Number(ts.durasiMenit) || st.sesi.Durasi_Menit;
+    if (ts.tambahanSesi !== undefined) st.sesi.Tambahan_Menit = Number(ts.tambahanSesi) || 0;
+    if (ts.tambahanPeserta !== undefined) st.peserta.Tambahan_Menit = Number(ts.tambahanPeserta) || 0;
+    if (ts.waktuSelesaiSesi !== undefined) st.sesi.Waktu_Selesai = ts.waktuSelesaiSesi;
+    st.pengaturan = Object.assign(st.pengaturan || {}, {
+      MODE_WAKTU_UJIAN: ts.modeWaktu || 'FLEKSIBEL',
+      PERINGATAN_WAKTU_MENIT: String(ts.peringatanMenit || 10),
+      MIN_WAKTU_SUBMIT_MENIT: String(ts.minSubmitMenit || 0),
+      AUTO_SUBMIT_HABIS: ts.autoSubmitHabis === false ? 'FALSE' : 'TRUE',
+      TAMPILKAN_TIMER_PESERTA: ts.tampilkanTimer === false ? 'FALSE' : 'TRUE'
+    });
+    if (ts.broadcast !== undefined && ts.broadcast !== st.broadcast) {
+      st.broadcast = ts.broadcast;
+      renderCbtShell();
+    }
+    const nextTotal = (Number(st.sesi.Durasi_Menit) || 90) + (Number(st.sesi.Tambahan_Menit) || 0) + (Number(st.peserta.Tambahan_Menit) || 0);
+    st.remainingSec = computeCbtRemainingSec(st);
+    const tEl = document.getElementById('cbt-live-timer');
+    if (tEl) tEl.textContent = formatSeconds(Math.max(0, st.remainingSec));
+    if (nextTotal !== prevTotal) {
+      const diff = nextTotal - prevTotal;
+      toast(diff > 0
+        ? `Panitia menambahkan waktu ujian sebesar +${diff} menit. Timer Anda telah diperbarui!`
+        : `Panitia memperbarui durasi waktu ujian. Timer Anda telah disesuaikan.`, 'info');
+      renderCbtShell();
+    }
+  }
+
   function initCbtRoom(boot) {
     const st = Store.cbtState;
     st.peserta = boot.peserta;
     st.sesi = boot.sesi;
+    st.pengaturan = Object.assign({}, (Store.data && Store.data.pengaturan) || {}, boot.pengaturan || {});
     st.soal = boot.soal || [];
     st.sudahSubmit = !!boot.sudahSubmit;
     st.waktuSubmit = boot.waktuSubmit || '';
@@ -4553,6 +5329,11 @@
     st.tabCount = Number(boot.peserta.Jumlah_Pindah_Tab) || 0;
     st.activeIdx = 0;
     st.enteredAt = Date.now();
+    st.timeExpiredLocked = false;
+    st.warnedCritical = false;
+    st.serverOffsetMs = boot.serverTime && !isNaN(new Date(boot.serverTime).getTime())
+      ? (new Date(boot.serverTime).getTime() - Date.now())
+      : 0;
 
     // Pulihkan jawaban otomatis dari localStorage per peserta + sesi
     const localKey = `${STORAGE_NS}cbt_${st.peserta.ID_Peserta}_${st.sesi.ID_Sesi}`;
@@ -4563,14 +5344,8 @@
     st.jawabanKasus = sourceDraft.jawabanKasus || {};
     st.ragu = sourceDraft.ragu || {};
 
-    // Hitung sisa detik sinkron waktu mulai
-    const durasiSec = (Number(st.sesi.Durasi_Menit) || 90) * 60;
-    if (st.peserta.Waktu_Mulai) {
-      const elapsed = Math.floor((Date.now() - new Date(st.peserta.Waktu_Mulai).getTime()) / 1000);
-      st.remainingSec = Math.max(0, durasiSec - Math.max(0, elapsed));
-    } else {
-      st.remainingSec = durasiSec;
-    }
+    // Hitung sisa detik sinkron waktu server + mode fleksibel/jadwal + tambahan waktu
+    st.remainingSec = computeCbtRemainingSec(st);
 
     showShell('cbt');
     renderCbtShell();
@@ -4578,15 +5353,28 @@
     if (st.timerId) clearInterval(st.timerId);
     if (!st.sudahSubmit) {
       st.timerId = setInterval(() => {
-        st.remainingSec--;
+        st.remainingSec = Math.max(0, st.remainingSec - 1);
+        const cfg = st.pengaturan || {};
+        const warnSec = Math.max(60, (Number(cfg.PERINGATAN_WAKTU_MENIT) || 10) * 60);
+        const autoSub = String(cfg.AUTO_SUBMIT_HABIS || 'TRUE').toUpperCase() !== 'FALSE';
         const tEl = document.getElementById('cbt-live-timer');
         const pillEl = document.getElementById('cbt-timer-pill');
         if (tEl) tEl.textContent = formatSeconds(Math.max(0, st.remainingSec));
-        if (pillEl) pillEl.classList.toggle('urgent', st.remainingSec <= 600);
+        if (pillEl) pillEl.classList.toggle('urgent', st.remainingSec <= warnSec);
+        if (!st.warnedCritical && st.remainingSec > 0 && st.remainingSec <= warnSec) {
+          st.warnedCritical = true;
+          toast(`Perhatian: Sisa waktu pengerjaan kurang dari ${Math.ceil(warnSec / 60)} menit lagi!`, 'warning');
+        }
         if (st.remainingSec <= 0) {
           clearInterval(st.timerId);
-          toast('Waktu pengerjaan telah habis! Sistem mengumpulkan jawaban Anda secara otomatis.', 'warning');
-          submitCbtExam(true);
+          if (autoSub) {
+            toast('Waktu pengerjaan telah habis! Sistem mengumpulkan jawaban Anda secara otomatis.', 'warning');
+            submitCbtExam(true);
+          } else {
+            st.timeExpiredLocked = true;
+            toast('Waktu pengerjaan telah habis! Jawaban dikunci, silakan klik "Selesai & Kumpulkan".', 'warning');
+            renderCbtShell();
+          }
         }
       }, 1000);
     }
@@ -4619,10 +5407,11 @@
     };
     localStorage.setItem(localKey, JSON.stringify(payload));
 
-    // Sinkron ringan ke CacheService server dengan throttle 2.5 detik
+    // Sinkron ringan ke CacheService server dengan throttle 2.5 detik + piggyback sync waktu live
     clearTimeout(st._syncDebounce);
-    st._syncDebounce = setTimeout(() => {
-      api('simpanJawabanBerkala', payload);
+    st._syncDebounce = setTimeout(async () => {
+      const res = await api('simpanJawabanBerkala', payload);
+      if (res && res.timeSync) applyCbtTimeSync(res.timeSync);
     }, 2500);
   }
 
@@ -4700,6 +5489,11 @@
     const flaggedCount = Object.keys(st.ragu).filter(k => st.ragu[k]).length;
     const pctDone = st.soal.length ? Math.round((answeredCount / st.soal.length) * 100) : 0;
 
+    const cbtCfg = st.pengaturan || (Store.data && Store.data.pengaturan) || {};
+    const warnSec = Math.max(60, (Number(cbtCfg.PERINGATAN_WAKTU_MENIT) || 10) * 60);
+    const tampilTimer = String(cbtCfg.TAMPILKAN_TIMER_PESERTA || 'TRUE').toUpperCase() !== 'FALSE';
+    const totalEkstraMnt = (Number(st.sesi && st.sesi.Tambahan_Menit) || 0) + (Number(st.peserta && st.peserta.Tambahan_Menit) || 0);
+
     root.innerHTML = `
       <header class="cbt-header">
         <div class="flex items-center gap-3" style="min-width:0;">
@@ -4710,10 +5504,18 @@
           </div>
         </div>
 
-        <div id="cbt-timer-pill" class="cbt-timer-pill ${st.remainingSec <= 600 ? 'urgent' : ''}">
-          <span class="material-symbols-outlined">timer</span>
-          <span id="cbt-live-timer" class="code-token">${formatSeconds(st.remainingSec)}</span>
-        </div>
+        ${tampilTimer ? `
+          <div id="cbt-timer-pill" class="cbt-timer-pill ${st.remainingSec <= warnSec ? 'urgent' : ''}">
+            <span class="material-symbols-outlined">timer</span>
+            <span id="cbt-live-timer" class="code-token">${formatSeconds(st.remainingSec)}</span>
+            ${totalEkstraMnt > 0 ? `<span class="badge badge-warning" style="font-size:10px; padding:2px 6px;">+${totalEkstraMnt}m</span>` : ''}
+          </div>
+        ` : `
+          <div id="cbt-timer-pill" class="cbt-timer-pill">
+            <span class="material-symbols-outlined">schedule</span>
+            <span class="text-xs font-bold">Waktu Berjalan</span>
+          </div>
+        `}
 
         <div class="flex items-center gap-3">
           <span class="text-xs" style="color:var(--primary-fixed); font-weight:600;">✓ Tersimpan Otomatis</span>
@@ -4724,9 +5526,15 @@
       </header>
 
       <div class="cbt-subbar">
-        <span>Ujian Seleksi Pos Bantuan Hukum Berdasarkan PERMA No. 1 Tahun 2014 • Sesi: <b>${esc(st.sesi.Nama_Seleksi)}</b></span>
+        <span>Ujian Seleksi Pos Bantuan Hukum Berdasarkan PERMA No. 1 Tahun 2014 • Sesi: <b>${esc(st.sesi.Nama_Seleksi)}</b> (${esc(st.sesi.Durasi_Menit || 90)} mnt${totalEkstraMnt > 0 ? ` +${totalEkstraMnt} mnt ekstra` : ''})</span>
         <span>Kode Peserta: <b class="code-token">${esc(st.peserta.Kode_Login)}</b></span>
       </div>
+
+      ${st.timeExpiredLocked ? `
+        <div style="background:var(--danger-bg); color:var(--danger-text); padding:10px 22px; font-size:13px; font-weight:700; border-bottom:1px solid #FCA5A5;">
+          ⏰ WAKTU PENGERJAAN HABIS: Pilihan jawaban dikunci. Silakan klik tombol "Selesai &amp; Kumpulkan" di kanan atas sekarang.
+        </div>
+      ` : ''}
 
       ${st.broadcast ? `
         <div style="background:var(--warning-bg); color:var(--warning-text); padding:9px 22px; font-size:12.5px; font-weight:700; border-bottom:1px solid var(--gold-border);">
@@ -4837,6 +5645,10 @@
 
     root.querySelectorAll('[data-pick-opsi]').forEach(card => {
       card.addEventListener('click', () => {
+        if (st.timeExpiredLocked) {
+          toast('Waktu pengerjaan telah habis. Silakan klik "Selesai & Kumpulkan".', 'warning');
+          return;
+        }
         st.jawabanPg[q.ID_Soal] = card.getAttribute('data-pick-opsi');
         saveCbtDraftOptimistic();
         renderCbtShell();
@@ -4910,6 +5722,21 @@
   async function submitCbtExam(autoForced) {
     const st = Store.cbtState;
     if (!autoForced) {
+      // Cek batas minimal waktu pengerjaan sebelum boleh submit (jika diatur Panitia)
+      const cfg = st.pengaturan || (Store.data && Store.data.pengaturan) || {};
+      const minSubmitMnt = Math.max(0, Number(cfg.MIN_WAKTU_SUBMIT_MENIT) || 0);
+      if (minSubmitMnt > 0 && st.remainingSec > 0 && st.peserta && st.peserta.Waktu_Mulai) {
+        const startMs = new Date(st.peserta.Waktu_Mulai).getTime();
+        const nowServerMs = Date.now() + (Number(st.serverOffsetMs) || 0);
+        if (!isNaN(startMs)) {
+          const elapsedMin = (nowServerMs - startMs) / 60000;
+          if (elapsedMin < minSubmitMnt) {
+            const sisaTunggu = Math.ceil(minSubmitMnt - elapsedMin);
+            toast(`Sesuai kebijakan Panitia, tombol Kumpulkan baru aktif setelah ${minSubmitMnt} menit pengerjaan (tunggu ${sisaTunggu} menit lagi).`, 'warning');
+            return;
+          }
+        }
+      }
       const answered = st.soal.filter(item =>
         item.Tipe_Penilaian === 'RUBRIK_MANUAL'
           ? String(st.jawabanKasus[item.ID_Soal] || '').trim().length > 0

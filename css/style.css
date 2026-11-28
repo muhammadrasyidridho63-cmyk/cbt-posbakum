@@ -1344,6 +1344,70 @@ input[type="range"].judicial-slider {
   cursor: pointer;
 }
 
+/* Pengaturan Waktu Ujian Fleksibel */
+.time-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.time-preset-btn {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-white);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.time-preset-btn:hover {
+  border-color: var(--primary-container);
+  background: var(--surface-low);
+}
+.time-preset-btn.active {
+  background: var(--primary-container);
+  border-color: var(--primary-container);
+  color: #FFFFFF;
+}
+.time-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0F2942 0%, #0F5132 100%);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: var(--shadow-card);
+}
+.time-session-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--surface-white);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.time-session-card.active-session {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, #FFFDF5 0%, #FFFFFF 55%);
+}
+.time-ext-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  color: var(--navy);
+  transition: all 0.15s ease;
+}
+.time-ext-chip:hover {
+  background: var(--gold);
+  color: #FFFFFF;
+  border-color: var(--gold);
+}
+
 /* Utility Flex/Spacing */
 .flex { display: flex; }
 .flex-col { flex-direction: column; }
