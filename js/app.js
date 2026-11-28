@@ -2169,6 +2169,17 @@
   let editJenisTarget = null;
   let jenisFilterSesi = '';
 
+  function generateNextJenisId(allList) {
+    const used = new Set((allList || []).map(x => String(x.ID_Jenis || '').trim().toUpperCase()));
+    let num = 1;
+    while (num < 9999) {
+      const candidate = 'JNS-PG' + String(num).padStart(2, '0');
+      if (!used.has(candidate)) return candidate;
+      num++;
+    }
+    return 'JNS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+  }
+
   function renderMasterJenis() {
     const el = document.getElementById('view-master-jenis');
     const allList = Store.data.masterJenis || [];
@@ -2177,13 +2188,19 @@
     sesiList.forEach(s => { sesiMap[s.ID_Sesi] = s; });
 
     const list = jenisFilterSesi
-      ? allList.filter(j => jenisFilterSesi === '__GLOBAL__' ? !j.ID_Sesi : String(j.ID_Sesi || '') === jenisFilterSesi)
+      ? allList.filter(j => {
+          const jSesi = String(j.ID_Sesi || '').trim();
+          if (jenisFilterSesi === '__GLOBAL__') return !jSesi;
+          // Jenis soal Global (!jSesi) berlaku untuk semua event, sehingga tetap tampil saat memilih sesi tertentu
+          return jSesi === jenisFilterSesi || !jSesi;
+        })
       : allList;
 
+    const defaultSesiForNew = (jenisFilterSesi && jenisFilterSesi !== '__GLOBAL__') ? jenisFilterSesi : '';
     const cur = editJenisTarget || {
-      ID_Jenis: '',
+      ID_Jenis: generateNextJenisId(allList),
       Kode_Soal: '',
-      ID_Sesi: '',
+      ID_Sesi: defaultSesiForNew,
       Nama_Jenis_Soal: '',
       Tipe_Penilaian: 'AUTO_PG',
       Bobot_Default: 20,
@@ -2331,7 +2348,12 @@
     document.getElementById('form-jenis-soal').addEventListener('submit', async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const isEdit = Boolean(editJenisTarget);
       const idVal = String(fd.get('ID_Jenis') || '').trim().toUpperCase();
+      if (!idVal) {
+        toast('ID Jenis Soal wajib diisi.', 'error');
+        return;
+      }
       const kodeVal = String(fd.get('Kode_Soal') || idVal).trim().toUpperCase();
       const item = {
         ID_Jenis: idVal,
@@ -2343,15 +2365,56 @@
         Deskripsi_Rubrik_Default: String(fd.get('Deskripsi_Rubrik_Default') || '').trim(),
         Status_Aktif: 'TRUE'
       };
-      const idx = Store.data.masterJenis.findIndex(x => String(x.ID_Jenis) === String(item.ID_Jenis));
-      if (idx > -1) Store.data.masterJenis[idx] = item;
-      else Store.data.masterJenis.push(item);
+
+      const existingIdx = Store.data.masterJenis.findIndex(
+        x => String(x.ID_Jenis || '').trim().toUpperCase() === item.ID_Jenis
+      );
+
+      // Proteksi agar mode Tambah Baru tidak menimpa/menghilangkan master jenis soal sesi lain
+      if (!isEdit && existingIdx > -1) {
+        const prevItem = Store.data.masterJenis[existingIdx];
+        const prevSesiObj = prevItem.ID_Sesi ? sesiMap[prevItem.ID_Sesi] : null;
+        const prevEventLabel = prevSesiObj
+          ? `${prevSesiObj.Nama_Seleksi} (${prevItem.ID_Sesi})`
+          : (prevItem.ID_Sesi ? prevItem.ID_Sesi : 'Semua Event (Global)');
+        toast(`ID Jenis Soal "${item.ID_Jenis}" sudah digunakan pada ${prevEventLabel}. Gunakan ID unik lain agar data sebelumnya tidak tertimpa, atau klik tombol Edit.`, 'error');
+        const idInp = e.target.querySelector('input[name="ID_Jenis"]');
+        if (idInp) {
+          idInp.focus();
+          idInp.select();
+        }
+        return;
+      }
+
+      const prevSnapshot = Store.data.masterJenis.slice();
+      if (isEdit && existingIdx > -1) {
+        Store.data.masterJenis[existingIdx] = item;
+      } else {
+        Store.data.masterJenis.push(item);
+      }
 
       editJenisTarget = null;
+      // Jika filter aktif tidak mencakup event dari item yang baru disimpan, sesuaikan agar langsung terlihat
+      if (jenisFilterSesi) {
+        if (jenisFilterSesi === '__GLOBAL__' && item.ID_Sesi) {
+          jenisFilterSesi = item.ID_Sesi;
+        } else if (jenisFilterSesi !== '__GLOBAL__' && item.ID_Sesi && item.ID_Sesi !== jenisFilterSesi) {
+          jenisFilterSesi = item.ID_Sesi;
+        }
+      }
+
       Store.persistData();
       renderMasterJenis();
+
+      const res = await api('simpanJenisSoal', { ...item, isEdit });
+      if (res && res.success === false) {
+        Store.data.masterJenis = prevSnapshot;
+        Store.persistData();
+        renderMasterJenis();
+        toast(res.message || 'Gagal menyimpan jenis soal.', 'error');
+        return;
+      }
       toast(`Jenis soal "${item.Nama_Jenis_Soal}" (Kode: ${item.Kode_Soal}) berhasil disimpan!`, 'success');
-      await api('simpanJenisSoal', item);
     });
 
     el.querySelectorAll('[data-edit-jns]').forEach(btn => {
