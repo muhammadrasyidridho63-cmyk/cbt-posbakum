@@ -1069,10 +1069,15 @@
     const sbLogo = document.getElementById('sidebar-brand-logo');
     const loginTitle = document.getElementById('login-app-title');
     const loginLogo = document.getElementById('login-brand-logo');
+    const loginMiniLogo = document.getElementById('login-mini-logo');
+    const loginHeading = document.getElementById('login-brand-heading');
+    const loginSubline = document.getElementById('login-brand-subline');
 
     if (sbTitle) sbTitle.textContent = title;
     if (sbSub) sbSub.textContent = sub;
-    if (loginTitle) loginTitle.textContent = title;
+    if (loginTitle) loginTitle.textContent = `Selamat Datang di ${title}`;
+    if (loginHeading) loginHeading.textContent = title;
+    if (loginSubline) loginSubline.textContent = sub;
     document.title = `${title} — ${sub}`;
 
     if (sbLogo) {
@@ -1083,8 +1088,14 @@
     }
     if (loginLogo) {
       loginLogo.innerHTML = logoUrl
-        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:44px; height:44px; object-fit:contain; border-radius:8px;" />`
-        : `<span class="material-symbols-outlined" style="font-size:34px; color:var(--gold-bright);">balance</span>`;
+        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:44px; height:44px; object-fit:contain; border-radius:10px;" />`
+        : `<span class="material-symbols-outlined" style="font-size:32px; color:#F5B82E;">balance</span>`;
+    }
+    if (loginMiniLogo) {
+      loginMiniLogo.style.background = logoUrl ? 'transparent' : '#11161F';
+      loginMiniLogo.innerHTML = logoUrl
+        ? `<img src="${esc(logoUrl)}" alt="Logo" style="width:28px; height:28px; object-fit:contain; border-radius:6px;" />`
+        : `<span class="material-symbols-outlined" style="font-size:18px; color:#F5B82E;">balance</span>`;
     }
   }
 
@@ -5026,12 +5037,14 @@
     document.getElementById('btn-toggle-pin').addEventListener('click', e => {
       const inp = document.getElementById('inp-pin-peserta');
       inp.type = inp.type === 'password' ? 'text' : 'password';
-      e.target.textContent = inp.type === 'password' ? 'Tampilkan PIN' : 'Sembunyikan';
+      const ic = e.currentTarget.querySelector('.material-symbols-outlined');
+      if (ic) ic.textContent = inp.type === 'password' ? 'visibility' : 'visibility_off';
     });
     document.getElementById('btn-toggle-sandi').addEventListener('click', e => {
       const inp = document.getElementById('inp-sandi-internal');
       inp.type = inp.type === 'password' ? 'text' : 'password';
-      e.target.textContent = inp.type === 'password' ? 'Tampilkan' : 'Sembunyikan';
+      const ic = e.currentTarget.querySelector('.material-symbols-outlined');
+      if (ic) ic.textContent = inp.type === 'password' ? 'visibility' : 'visibility_off';
     });
 
     // Tombol Isi Cepat Akun Demo (Mode Simulasi Lokal)
