@@ -1067,7 +1067,7 @@
     const sbTitle = document.getElementById('sidebar-title');
     const sbSub = document.getElementById('sidebar-subtitle');
     const sbLogo = document.getElementById('sidebar-brand-logo');
-    const loginTitle = document.getElementById('login-app-title');
+    const loginTitleBrand = document.getElementById('login-app-title-brand');
     const loginLogo = document.getElementById('login-brand-logo');
     const loginMiniLogo = document.getElementById('login-mini-logo');
     const loginHeading = document.getElementById('login-brand-heading');
@@ -1075,7 +1075,7 @@
 
     if (sbTitle) sbTitle.textContent = title;
     if (sbSub) sbSub.textContent = sub;
-    if (loginTitle) loginTitle.textContent = `Selamat Datang di ${title}`;
+    if (loginTitleBrand) loginTitleBrand.textContent = title;
     if (loginHeading) loginHeading.textContent = title;
     if (loginSubline) loginSubline.textContent = sub;
     document.title = `${title} — ${sub}`;
