@@ -957,7 +957,7 @@
           Kategori_Materi: q.Kategori_Materi,
           Pertanyaan: q.Pertanyaan,
           Lampiran_Drive_URL: q.Lampiran_Drive_URL || '',
-          Bobot_Nilai: Number(q.Bobot_Nilai) || 20,
+          Bobot_Nilai: Number(jns.Bobot_Default) || Number(q.Bobot_Nilai) || 20,
           opsi: opsi
         };
       });
@@ -1799,7 +1799,7 @@
                       </td>
                       <td>
                         <div class="font-bold text-navy">${jns.Tipe_Penilaian === 'RUBRIK_MANUAL' ? 'Rubrik Skala' : 'Opsi ' + esc(q.Kunci_Jawaban)}</div>
-                        <div class="text-xs text-muted">Bobot: ${esc(q.Bobot_Nilai)} Poin</div>
+                        <div class="text-xs text-muted">Bobot: ${esc(Number(jns.Bobot_Default) || Number(q.Bobot_Nilai) || 20)} Poin</div>
                       </td>
                       <td class="text-center">
                         <label class="switch">
@@ -2070,8 +2070,13 @@
 
       // Jika target Jenis/Sesi dipilih di kotak Import CSV, gunakan target tersebut; jika tidak, resolve dari kolom CSV
       const jns = forcedJenis || resolveMasterJenis(o.ID_Jenis_Soal, masterList);
-      if (jns) o.ID_Jenis_Soal = jns.ID_Jenis;
-      else o.ID_Jenis_Soal = o.ID_Jenis_Soal || ((masterList[0] && masterList[0].ID_Jenis) || 'JNS-PG');
+      if (jns) {
+        o.ID_Jenis_Soal = jns.ID_Jenis;
+        // Bobot soal mengikuti Bobot_Default dari Master Jenis Soal
+        if (Number(jns.Bobot_Default) > 0) o.Bobot_Nilai = Number(jns.Bobot_Default);
+      } else {
+        o.ID_Jenis_Soal = o.ID_Jenis_Soal || ((masterList[0] && masterList[0].ID_Jenis) || 'JNS-PG');
+      }
 
       // Pastikan ID_Soal tidak menimpa soal dari jenis/sesi lain
       o.ID_Soal = makeUniqueSoalIdForJenis(rawId, jns, existingById, usedInBatch);
@@ -2158,12 +2163,16 @@
     const list = Store.data.masterJenis || [];
     const activeTargetId = csvTargetJenisId || soalFilterJenis;
     const targetJenis = activeTargetId ? list.find(j => String(j.ID_Jenis) === String(activeTargetId)) : null;
-    const pgId = (targetJenis || list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || { ID_Jenis: 'JNS-PG' }).ID_Jenis;
-    const kasusId = (list.find(j => j.Tipe_Penilaian === 'RUBRIK_MANUAL') || { ID_Jenis: 'JNS-KASUS' }).ID_Jenis;
+    const pgObj = targetJenis || list.find(j => j.Tipe_Penilaian === 'AUTO_PG') || list[0] || { ID_Jenis: 'JNS-PG', Bobot_Default: 20 };
+    const pgId = pgObj.ID_Jenis;
+    const pgBobot = Number(pgObj.Bobot_Default) || 20;
+    const kasusObj = list.find(j => j.Tipe_Penilaian === 'RUBRIK_MANUAL') || { ID_Jenis: 'JNS-KASUS', Bobot_Default: 50 };
+    const kasusId = kasusObj.ID_Jenis;
+    const kasusBobot = Number(kasusObj.Bobot_Default) || 50;
     const csv = '\uFEFF' + [
       'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai',
-      `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",20`,
-      `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",50`
+      `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",${pgBobot}`,
+      `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",${kasusBobot}`
     ].join('\r\n');
     triggerDownload(csv, `Template_Bank_Soal_${pgId}.csv`, 'text/csv;charset=utf-8;');
   }
@@ -2172,7 +2181,11 @@
     const db = Store.data;
     const isEdit = !!existing;
     const defaultJenisId = soalFilterJenis || csvTargetJenisId || (db.masterJenis[0] && db.masterJenis[0].ID_Jenis) || 'JNS-PG';
-    const q = existing || {
+    const defaultJenisObj = db.masterJenis.find(j => String(j.ID_Jenis) === String(defaultJenisId)) || {};
+    const existingJenisObj = existing ? (db.masterJenis.find(j => String(j.ID_Jenis) === String(existing.ID_Jenis_Soal)) || {}) : defaultJenisObj;
+    const q = existing ? Object.assign({}, existing, {
+      Bobot_Nilai: Number(existingJenisObj.Bobot_Default) || Number(existing.Bobot_Nilai) || 20
+    }) : {
       ID_Soal: 'SL-' + Math.floor(1000 + Math.random() * 9000),
       ID_Jenis_Soal: defaultJenisId,
       Kategori_Materi: 'Objek Sengketa KTUN',
@@ -2181,7 +2194,7 @@
       Opsi_A: '', Opsi_B: '', Opsi_C: '', Opsi_D: '', Opsi_E: '',
       Kunci_Jawaban: 'B',
       Panduan_Rubrik: '',
-      Bobot_Nilai: 20,
+      Bobot_Nilai: Number(defaultJenisObj.Bobot_Default) || 20,
       Status_Aktif: 'TRUE'
     };
 
@@ -2200,7 +2213,7 @@
             <div class="form-group">
               <label class="form-label">Jenis Soal (Master)</label>
               <select name="ID_Jenis_Soal" id="mdl-jenis-soal" class="form-control">
-                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" data-tipe="${esc(j.Tipe_Penilaian)}" ${q.ID_Jenis_Soal === j.ID_Jenis ? 'selected' : ''}>${esc(j.Kode_Soal ? '[' + j.Kode_Soal + '] ' : '')}${esc(j.Nama_Jenis_Soal)} (${esc(j.Tipe_Penilaian)})</option>`).join('')}
+                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" data-tipe="${esc(j.Tipe_Penilaian)}" data-bobot="${esc(Number(j.Bobot_Default) || 20)}" ${q.ID_Jenis_Soal === j.ID_Jenis ? 'selected' : ''}>${esc(j.Kode_Soal ? '[' + j.Kode_Soal + '] ' : '')}${esc(j.Nama_Jenis_Soal)} (${esc(j.Tipe_Penilaian)})</option>`).join('')}
               </select>
             </div>
             <div class="form-group">
@@ -2263,20 +2276,26 @@
     `);
 
     const selJenis = document.getElementById('mdl-jenis-soal');
-    const syncFields = () => {
+    const bobotInp = document.querySelector('#form-modal-soal input[name="Bobot_Nilai"]');
+    const syncFields = (updateBobot) => {
       const opt = selJenis.options[selJenis.selectedIndex];
       const isRubrik = opt && opt.getAttribute('data-tipe') === 'RUBRIK_MANUAL';
       document.getElementById('mdl-pg-fields').classList.toggle('hidden', isRubrik);
       document.getElementById('mdl-rubrik-fields').classList.toggle('hidden', !isRubrik);
+      if (updateBobot && opt && bobotInp) {
+        const masterBobot = Number(opt.getAttribute('data-bobot'));
+        if (masterBobot > 0) bobotInp.value = masterBobot;
+      }
     };
-    selJenis.addEventListener('change', syncFields);
-    syncFields();
+    selJenis.addEventListener('change', () => syncFields(true));
+    syncFields(true);
 
     document.getElementById('form-modal-soal').addEventListener('submit', async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const item = Object.fromEntries(fd.entries());
-      item.Bobot_Nilai = Number(item.Bobot_Nilai) || 20;
+      const masterJns = db.masterJenis.find(j => String(j.ID_Jenis) === String(item.ID_Jenis_Soal)) || {};
+      item.Bobot_Nilai = Number(masterJns.Bobot_Default) || Number(item.Bobot_Nilai) || 20;
       item.Status_Aktif = q.Status_Aktif || 'TRUE';
       item.Dibuat_Oleh = Store.session.nama;
       item.Updated_At = new Date().toISOString();
@@ -4921,7 +4940,8 @@
         }
         return true;
       }).forEach(q => {
-        const b = Number(q.Bobot_Nilai) || 20;
+        const jns = db.masterJenis.find(j => j.ID_Jenis === q.ID_Jenis_Soal) || {};
+        const b = Number(jns.Bobot_Default) || Number(q.Bobot_Nilai) || 20;
         totalPg++;
         totalB += b;
         if (String(st.jawabanPg[q.ID_Soal] || '').toUpperCase() === String(q.Kunci_Jawaban || '').toUpperCase()) {
