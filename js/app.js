@@ -150,6 +150,8 @@
       masterJenis: [
         {
           ID_Jenis: 'JNS-PG',
+          Kode_Soal: 'POSBAKUM26-PG',
+          ID_Sesi: 'SESI-2026-01',
           Nama_Jenis_Soal: 'Pilihan Ganda Hukum Acara',
           Tipe_Penilaian: 'AUTO_PG',
           Bobot_Default: 20,
@@ -158,6 +160,8 @@
         },
         {
           ID_Jenis: 'JNS-KASUS',
+          Kode_Soal: 'POSBAKUM26-KASUS',
+          ID_Sesi: 'SESI-2026-01',
           Nama_Jenis_Soal: 'Studi Kasus & Draf Gugatan',
           Tipe_Penilaian: 'RUBRIK_MANUAL',
           Bobot_Default: 50,
@@ -166,11 +170,42 @@
         },
         {
           ID_Jenis: 'JNS-KTUN',
+          Kode_Soal: 'POSBAKUM26-KTUN',
+          ID_Sesi: '',
           Nama_Jenis_Soal: 'Analisis Unsur Objek KTUN',
           Tipe_Penilaian: 'AUTO_PG',
           Bobot_Default: 25,
           Deskripsi_Rubrik_Default: 'Pengujian unsur konkret, individual, dan final Pasal 1 angka 9 UU No. 51 Tahun 2009.',
           Status_Aktif: 'TRUE'
+        }
+      ],
+      penggunaInternal: [
+        {
+          ID_User: 'USR-001',
+          Nama_Lengkap: 'Dr. Hendra Wijaya, S.H., M.H.',
+          NIP_Jabatan: '197805122003121002',
+          Email: 'panitia@ptun.go.id',
+          Role: 'ADMIN_PANITIA',
+          Status_Aktif: 'TRUE',
+          _demoPass: 'panitia2026'
+        },
+        {
+          ID_User: 'USR-002',
+          Nama_Lengkap: 'Hj. Ratna Kusuma, S.H., M.Hum.',
+          NIP_Jabatan: '197511042001122001',
+          Email: 'penguji@ptun.go.id',
+          Role: 'PENGUJI',
+          Status_Aktif: 'TRUE',
+          _demoPass: 'penguji2026'
+        },
+        {
+          ID_User: 'USR-003',
+          Nama_Lengkap: 'Irfan Syahputra, S.E., S.H., M.M.',
+          NIP_Jabatan: '198209182009041005',
+          Email: 'ppk@ptun.go.id',
+          Role: 'PPK_PIMPINAN',
+          Status_Aktif: 'TRUE',
+          _demoPass: 'ppk2026'
         }
       ],
       bankSoal: [
@@ -638,17 +673,28 @@
       case 'loginInternal': {
         const id = String(data.identitas || '').trim().toLowerCase();
         const pw = String(data.sandi || '');
-        const demoUsers = {
-          'panitia@ptun.go.id': { uid: 'USR-001', role: 'ADMIN_PANITIA', nama: 'Dr. Hendra Wijaya, S.H., M.H.', meta: { nip: '19780512 200312 1 002', email: 'panitia@ptun.go.id' }, pass: 'panitia2026' },
-          'penguji@ptun.go.id': { uid: 'USR-002', role: 'PENGUJI', nama: 'Hj. Ratna Kusuma, S.H., M.Hum.', meta: { nip: '19751104 200112 2 001', email: 'penguji@ptun.go.id' }, pass: 'penguji2026' },
-          'ppk@ptun.go.id': { uid: 'USR-003', role: 'PPK_PIMPINAN', nama: 'Irfan Syahputra, S.E., S.H., M.M.', meta: { nip: '19820918 200904 1 005', email: 'ppk@ptun.go.id' }, pass: 'ppk2026' },
-          'darurat': { uid: 'DARURAT-ADMIN', role: 'ADMIN_PANITIA', nama: 'Administrator Darurat PTUN', meta: { nip: 'EMERGENCY' }, pass: 'darurat2026' }
-        };
-        const u = demoUsers[id];
-        if (!u || u.pass !== pw) {
-          return { success: false, message: 'Simulasi Lokal: Gunakan tombol "Isi Cepat Akun Uji Coba" di bawah form login.' };
+        if (id === 'darurat' && pw === 'darurat2026') {
+          const userObj = { uid: 'DARURAT-ADMIN', role: 'ADMIN_PANITIA', nama: 'Administrator Darurat PTUN', meta: { nip: 'EMERGENCY' } };
+          return { success: true, token: 'sim-hmac-' + Date.now(), user: userObj, bootstrap: Object.assign({ user: userObj, serverTime: now }, db) };
         }
-        const userObj = { uid: u.uid, role: u.role, nama: u.nama, meta: u.meta };
+        const listUsers = db.penggunaInternal || [];
+        const found = listUsers.find(u =>
+          String(u.Email || '').toLowerCase() === id ||
+          String(u.NIP_Jabatan || '').toLowerCase() === id ||
+          String(u.ID_User || '').toLowerCase() === id
+        );
+        if (!found || String(found.Status_Aktif).toUpperCase() === 'FALSE') {
+          return { success: false, message: 'Simulasi Lokal: Akun tidak ditemukan atau nonaktif. Gunakan tombol "Isi Cepat Akun Uji Coba".' };
+        }
+        if (found._demoPass && found._demoPass !== pw) {
+          return { success: false, message: 'Kata sandi salah.' };
+        }
+        const userObj = {
+          uid: found.ID_User,
+          role: found.Role,
+          nama: found.Nama_Lengkap,
+          meta: { nip: found.NIP_Jabatan, email: found.Email }
+        };
         return { success: true, token: 'sim-hmac-' + Date.now(), user: userObj, bootstrap: Object.assign({ user: userObj, serverTime: now }, db) };
       }
 
@@ -768,6 +814,53 @@
           ]
         };
 
+      case 'simpanPenggunaInternal': {
+        db.penggunaInternal = db.penggunaInternal || [];
+        const id = String(data.ID_User || ('USR-' + Math.random().toString(36).slice(2, 6).toUpperCase())).trim().toUpperCase();
+        const email = String(data.Email || '').trim().toLowerCase();
+        const dup = db.penggunaInternal.find(u => String(u.Email || '').toLowerCase() === email && u.ID_User !== id);
+        if (dup) return { success: false, message: `Email ${email} sudah digunakan oleh ${dup.ID_User}.` };
+        const idx = db.penggunaInternal.findIndex(u => u.ID_User === id);
+        const item = {
+          ID_User: id,
+          Nama_Lengkap: String(data.Nama_Lengkap || '').trim(),
+          NIP_Jabatan: String(data.NIP_Jabatan || '').trim(),
+          Email: email,
+          Role: data.Role || 'PENGUJI',
+          Status_Aktif: String(data.Status_Aktif).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE',
+          _demoPass: data.Password ? String(data.Password) : (idx > -1 ? db.penggunaInternal[idx]._demoPass : 'ptun2026')
+        };
+        if (idx > -1) db.penggunaInternal[idx] = item;
+        else db.penggunaInternal.push(item);
+        db.logAudit.unshift({
+          Timestamp: now,
+          ID_User: Store.session ? Store.session.uid : 'ADMIN',
+          Role: 'ADMIN_PANITIA',
+          Aksi: 'SIMPAN_PENGGUNA_INTERNAL',
+          Detail_Perubahan: JSON.stringify({ ID_User: id, Email: email, Role: item.Role })
+        });
+        Store.persistData();
+        return { success: true, message: 'Akun pengguna berhasil disimpan.', item };
+      }
+
+      case 'hapusPenggunaInternal': {
+        db.penggunaInternal = db.penggunaInternal || [];
+        const id = String(data.ID_User || '');
+        if (Store.session && Store.session.uid === id) {
+          return { success: false, message: 'Tidak dapat menghapus akun yang sedang aktif dipakai login.' };
+        }
+        db.penggunaInternal = db.penggunaInternal.filter(u => u.ID_User !== id);
+        db.logAudit.unshift({
+          Timestamp: now,
+          ID_User: Store.session ? Store.session.uid : 'ADMIN',
+          Role: 'ADMIN_PANITIA',
+          Aksi: 'HAPUS_PENGGUNA_INTERNAL',
+          Detail_Perubahan: JSON.stringify({ ID_User: id })
+        });
+        Store.persistData();
+        return { success: true, message: 'Akun pengguna dihapus.' };
+      }
+
       default:
         return { success: true };
     }
@@ -778,7 +871,14 @@
     const jenisMap = {};
     db.masterJenis.forEach(j => { jenisMap[j.ID_Jenis] = j; });
     const soal = db.bankSoal
-      .filter(q => String(q.Status_Aktif).toUpperCase() !== 'FALSE')
+      .filter(q => {
+        if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return false;
+        const jns = jenisMap[q.ID_Jenis_Soal];
+        if (jns && jns.ID_Sesi && String(jns.ID_Sesi).trim() !== '') {
+          return String(jns.ID_Sesi).trim() === String(sesi.ID_Sesi).trim();
+        }
+        return true;
+      })
       .map((q, idx) => {
         const jns = jenisMap[q.ID_Jenis_Soal] || { Tipe_Penilaian: 'AUTO_PG', Nama_Jenis_Soal: 'Pilihan Ganda' };
         const opsi = ['A', 'B', 'C', 'D', 'E']
@@ -823,7 +923,8 @@
     'monitor-live': 'Live Proctoring & Monitoring',
     'koreksi-kasus': 'Koreksi Studi Kasus & Draf Gugatan',
     'laporan-ba': 'Laporan Peringkat & Berita Acara',
-    'log-audit': 'Log Audit, Keamanan & Migrasi Database'
+    'log-audit': 'Log Audit, Keamanan & Migrasi Database',
+    'pengaturan': 'Pengaturan Sistem & Pengguna'
   };
 
   function updateEnvBanner() {
@@ -850,11 +951,16 @@
     const kont = (Store.data && Store.data.pengaturan && Store.data.pengaturan.KONTAK_PANITIA) || '';
     const web = (Store.data && Store.data.pengaturan && Store.data.pengaturan.WEBSITE_RESMI) || 'ptun.go.id';
 
-    document.getElementById('hdr-instansi').textContent = inst;
-    document.getElementById('hdr-user-name').textContent = Store.session.nama || 'Aparatur PTUN';
-    document.getElementById('hdr-user-role').textContent = role.replace('_', ' ');
-    document.getElementById('hdr-user-avatar').textContent = initials(Store.session.nama);
-    document.getElementById('ftr-left').textContent = `${web} • ${kont}`;
+    const hdrInst = document.getElementById('hdr-instansi');
+    const hdrName = document.getElementById('hdr-user-name');
+    const hdrRole = document.getElementById('hdr-user-role');
+    const hdrAvatar = document.getElementById('hdr-user-avatar');
+    const ftrLeft = document.getElementById('ftr-left');
+    if (hdrInst) hdrInst.textContent = inst;
+    if (hdrName) hdrName.textContent = Store.session.nama || 'Aparatur PTUN';
+    if (hdrRole) hdrRole.textContent = role.replace('_', ' ');
+    if (hdrAvatar) hdrAvatar.textContent = initials(Store.session.nama);
+    if (ftrLeft) ftrLeft.textContent = `${web} • ${kont}`;
     updateNavBadges();
   }
 
@@ -884,7 +990,8 @@
       'master-jenis': ['ADMIN_PANITIA', 'PENGUJI'],
       'monitor-live': ['ADMIN_PANITIA', 'PENGUJI'],
       'koreksi-kasus': ['ADMIN_PANITIA', 'PENGUJI'],
-      'log-audit': ['ADMIN_PANITIA', 'PPK_PIMPINAN']
+      'log-audit': ['ADMIN_PANITIA', 'PPK_PIMPINAN'],
+      'pengaturan': ['ADMIN_PANITIA']
     };
     if (restricted[route] && !restricted[route].includes(role)) {
       route = 'dashboard';
@@ -899,7 +1006,8 @@
     document.querySelectorAll('#sidebar-nav .nav-link').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-route') === route);
     });
-    document.getElementById('hdr-page-title').textContent = ROUTE_TITLES[route] || 'Dashboard';
+    const hdrTitle = document.getElementById('hdr-page-title');
+    if (hdrTitle) hdrTitle.textContent = ROUTE_TITLES[route] || 'Dashboard';
     closeMobileSidebar();
 
     // Tampilkan container view aktif tanpa merusak view lain
@@ -943,6 +1051,7 @@
       case 'koreksi-kasus': renderKoreksiKasus(); break;
       case 'laporan-ba': renderLaporanBa(); break;
       case 'log-audit': renderLogAuditAndSystem(); break;
+      case 'pengaturan': renderPengaturan(); break;
       default: renderDashboard();
     }
   }
@@ -1515,9 +1624,9 @@
                 <option value="">Semua Kategori Materi</option>
                 ${kategoriList.map(k => `<option value="${esc(k)}" ${soalFilterKat === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}
               </select>
-              <select id="soal-jns-sel" class="form-control" style="width:190px;">
-                <option value="">Semua Jenis Soal</option>
-                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" ${soalFilterJenis === j.ID_Jenis ? 'selected' : ''}>${esc(j.Nama_Jenis_Soal)}</option>`).join('')}
+              <select id="soal-jns-sel" class="form-control" style="width:230px;">
+                <option value="">Semua Jenis / Kode Soal</option>
+                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" ${soalFilterJenis === j.ID_Jenis ? 'selected' : ''}>${esc(j.Kode_Soal ? '[' + j.Kode_Soal + '] ' : '')}${esc(j.Nama_Jenis_Soal)}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -1544,6 +1653,7 @@
                       <td>
                         <span class="badge badge-info">${esc(q.Kategori_Materi)}</span>
                         <div class="text-xs text-muted mt-1">${esc(jns.Nama_Jenis_Soal)}</div>
+                        ${jns.Kode_Soal ? `<div class="code-token text-xs text-navy mt-1">Kode: ${esc(jns.Kode_Soal)}</div>` : ''}
                       </td>
                       <td style="max-width:460px;">
                         <div style="line-height:1.45;">${esc(q.Pertanyaan)}</div>
@@ -1849,7 +1959,7 @@
             <div class="form-group">
               <label class="form-label">Jenis Soal (Master)</label>
               <select name="ID_Jenis_Soal" id="mdl-jenis-soal" class="form-control">
-                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" data-tipe="${esc(j.Tipe_Penilaian)}" ${q.ID_Jenis_Soal === j.ID_Jenis ? 'selected' : ''}>${esc(j.Nama_Jenis_Soal)} (${esc(j.Tipe_Penilaian)})</option>`).join('')}
+                ${db.masterJenis.map(j => `<option value="${esc(j.ID_Jenis)}" data-tipe="${esc(j.Tipe_Penilaian)}" ${q.ID_Jenis_Soal === j.ID_Jenis ? 'selected' : ''}>${esc(j.Kode_Soal ? '[' + j.Kode_Soal + '] ' : '')}${esc(j.Nama_Jenis_Soal)} (${esc(j.Tipe_Penilaian)})</option>`).join('')}
               </select>
             </div>
             <div class="form-group">
@@ -1947,12 +2057,23 @@
   // 11. RENDER VIEW 3: MASTER JENIS SOAL (Menu Tambah/Kelola Jenis Soal Dinamis)
   // ==========================================================================
   let editJenisTarget = null;
+  let jenisFilterSesi = '';
 
   function renderMasterJenis() {
     const el = document.getElementById('view-master-jenis');
-    const list = Store.data.masterJenis || [];
+    const allList = Store.data.masterJenis || [];
+    const sesiList = Store.data.sesiUjian || [];
+    const sesiMap = {};
+    sesiList.forEach(s => { sesiMap[s.ID_Sesi] = s; });
+
+    const list = jenisFilterSesi
+      ? allList.filter(j => jenisFilterSesi === '__GLOBAL__' ? !j.ID_Sesi : String(j.ID_Sesi || '') === jenisFilterSesi)
+      : allList;
+
     const cur = editJenisTarget || {
       ID_Jenis: '',
+      Kode_Soal: '',
+      ID_Sesi: '',
       Nama_Jenis_Soal: '',
       Tipe_Penilaian: 'AUTO_PG',
       Bobot_Default: 20,
@@ -1962,39 +2083,60 @@
 
     el.innerHTML = `
       <div class="flex flex-col gap-5">
-        <div>
-          <span class="badge badge-info mb-2">KONFIGURASI DINAMIS MESIN UJIAN</span>
-          <h1 class="text-xl font-bold text-navy mt-1">Master Jenis Soal &amp; Metode Penilaian</h1>
-          <p class="text-xs text-muted mt-1">Tambahkan jenis soal baru (Objektif Auto-Grading maupun Esai/Studi Kasus Berbasis Rubrik) yang langsung terhubung ke Bank Soal &amp; Validator CSV.</p>
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <span class="badge badge-info mb-2">KONFIGURASI DINAMIS EVENT &amp; KODE SOAL</span>
+            <h1 class="text-xl font-bold text-navy mt-1">Master Jenis Soal, Kode Soal &amp; Event Ujian</h1>
+            <p class="text-xs text-muted mt-1">Atur kode soal dan kaitkan jenis soal dengan Event/Sesi Ujian tertentu agar Bank Soal &amp; ruang CBT otomatis memuat paket soal sesuai event-nya.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="jenis-filter-sesi" class="form-control" style="width:260px;">
+              <option value="">Semua Event / Sesi Ujian</option>
+              <option value="__GLOBAL__" ${jenisFilterSesi === '__GLOBAL__' ? 'selected' : ''}>Berlaku Semua Event (Global)</option>
+              ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${jenisFilterSesi === s.ID_Sesi ? 'selected' : ''}>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</option>`).join('')}
+            </select>
+          </div>
         </div>
 
         <div class="grid-split-65-35">
           <!-- Daftar Jenis Soal -->
           <div class="card flex flex-col gap-3">
-            <h2 class="text-sm font-bold text-navy">Daftar Jenis Soal Terdaftar (${list.length})</h2>
+            <h2 class="text-sm font-bold text-navy">Daftar Jenis &amp; Kode Soal Terdaftar (${list.length})</h2>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>ID Jenis</th>
-                    <th>Nama Jenis Soal</th>
+                    <th>ID &amp; Kode Soal</th>
+                    <th>Nama Jenis &amp; Event Terkait</th>
                     <th>Metode Penilaian</th>
-                    <th class="text-center">Bobot Default</th>
+                    <th class="text-center">Bobot</th>
                     <th class="text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${list.map(j => `
+                  ${list.map(j => {
+                    const sesiObj = j.ID_Sesi ? sesiMap[j.ID_Sesi] : null;
+                    return `
                     <tr>
-                      <td class="code-token text-xs text-navy">${esc(j.ID_Jenis)}</td>
+                      <td>
+                        <div class="code-token text-xs font-bold text-navy">${esc(j.Kode_Soal || j.ID_Jenis)}</div>
+                        <div class="text-xs text-muted">${esc(j.ID_Jenis)}</div>
+                      </td>
                       <td>
                         <div class="font-bold">${esc(j.Nama_Jenis_Soal)}</div>
-                        <div class="text-xs text-muted">${esc(j.Deskripsi_Rubrik_Default || '-')}</div>
+                        <div class="mt-1">
+                          ${sesiObj
+                            ? `<span class="badge badge-info">Event: ${esc(sesiObj.Nama_Seleksi)}</span>`
+                            : (j.ID_Sesi
+                              ? `<span class="badge badge-info">Event: ${esc(j.ID_Sesi)}</span>`
+                              : '<span class="badge badge-neutral">Semua Event (Global)</span>')}
+                        </div>
+                        <div class="text-xs text-muted mt-1">${esc(j.Deskripsi_Rubrik_Default || '-')}</div>
                       </td>
                       <td>
                         ${j.Tipe_Penilaian === 'RUBRIK_MANUAL'
-                          ? '<span class="badge badge-warning">RUBRIK_MANUAL (Penguji)</span>'
-                          : '<span class="badge badge-success">AUTO_PG (Otomatis)</span>'}
+                          ? '<span class="badge badge-warning">RUBRIK_MANUAL</span>'
+                          : '<span class="badge badge-success">AUTO_PG</span>'}
                       </td>
                       <td class="text-center font-bold">${esc(j.Bobot_Default)}</td>
                       <td class="text-right">
@@ -2003,8 +2145,8 @@
                           ${Store.session.role === 'ADMIN_PANITIA' ? `<button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-del-jns="${esc(j.ID_Jenis)}">Hapus</button>` : ''}
                         </div>
                       </td>
-                    </tr>
-                  `).join('')}
+                    </tr>`;
+                  }).join('') || '<tr><td colspan="5" class="text-center text-muted">Belum ada jenis soal untuk filter event ini.</td></tr>'}
                 </tbody>
               </table>
             </div>
@@ -2012,26 +2154,42 @@
 
           <!-- Form Tambah / Edit Jenis Soal -->
           <div class="card">
-            <h2 class="text-sm font-bold text-navy mb-3">${editJenisTarget ? 'Edit Jenis Soal: ' + esc(cur.ID_Jenis) : '+ Tambah Jenis Soal Baru'}</h2>
+            <h2 class="text-sm font-bold text-navy mb-3">${editJenisTarget ? 'Edit Jenis Soal: ' + esc(cur.ID_Jenis) : '+ Tambah Jenis & Kode Soal'}</h2>
             <form id="form-jenis-soal" class="flex flex-col gap-3">
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">ID Jenis Soal</label>
+                  <input type="text" name="ID_Jenis" class="form-control code-token" placeholder="Contoh: JNS-PG01" value="${esc(cur.ID_Jenis)}" ${editJenisTarget ? 'readonly' : ''} required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Kode Soal (Event)</label>
+                  <input type="text" name="Kode_Soal" class="form-control code-token" placeholder="Contoh: POSBAKUM26-PG" value="${esc(cur.Kode_Soal || '')}" required />
+                </div>
+              </div>
               <div class="form-group">
-                <label class="form-label">Kode / ID Jenis Soal</label>
-                <input type="text" name="ID_Jenis" class="form-control code-token" placeholder="Contoh: JNS-ANALISIS" value="${esc(cur.ID_Jenis)}" ${editJenisTarget ? 'readonly' : ''} required />
+                <label class="form-label">Event / Sesi Ujian Terkait</label>
+                <select name="ID_Sesi" class="form-control">
+                  <option value="" ${!cur.ID_Sesi ? 'selected' : ''}>Semua Event (Global / Tidak Terikat Sesi)</option>
+                  ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${cur.ID_Sesi === s.ID_Sesi ? 'selected' : ''}>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</option>`).join('')}
+                </select>
+                <span class="text-xs text-muted">Jika dipilih, butir soal dengan jenis ini hanya muncul pada event/sesi ujian tersebut.</span>
               </div>
               <div class="form-group">
                 <label class="form-label">Nama Jenis Soal</label>
-                <input type="text" name="Nama_Jenis_Soal" class="form-control" placeholder="Contoh: Analisis Putusan Sela PTUN" value="${esc(cur.Nama_Jenis_Soal)}" required />
+                <input type="text" name="Nama_Jenis_Soal" class="form-control" placeholder="Contoh: Pilihan Ganda Hukum Acara" value="${esc(cur.Nama_Jenis_Soal)}" required />
               </div>
-              <div class="form-group">
-                <label class="form-label">Tipe Mesin Penilaian</label>
-                <select name="Tipe_Penilaian" class="form-control">
-                  <option value="AUTO_PG" ${cur.Tipe_Penilaian === 'AUTO_PG' ? 'selected' : ''}>AUTO_PG — Pilihan Ganda Otomatis</option>
-                  <option value="RUBRIK_MANUAL" ${cur.Tipe_Penilaian === 'RUBRIK_MANUAL' ? 'selected' : ''}>RUBRIK_MANUAL — Esai / Kasus Dinilai Penguji</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Bobot Nilai Bawaan (Default)</label>
-                <input type="number" name="Bobot_Default" min="1" max="100" class="form-control" value="${esc(cur.Bobot_Default)}" required />
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Tipe Mesin Penilaian</label>
+                  <select name="Tipe_Penilaian" class="form-control">
+                    <option value="AUTO_PG" ${cur.Tipe_Penilaian === 'AUTO_PG' ? 'selected' : ''}>AUTO_PG — Pilihan Ganda</option>
+                    <option value="RUBRIK_MANUAL" ${cur.Tipe_Penilaian === 'RUBRIK_MANUAL' ? 'selected' : ''}>RUBRIK_MANUAL — Studi Kasus</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Bobot Nilai Default</label>
+                  <input type="number" name="Bobot_Default" min="1" max="100" class="form-control" value="${esc(cur.Bobot_Default)}" required />
+                </div>
               </div>
               <div class="form-group">
                 <label class="form-label">Deskripsi / Panduan Rubrik Standar</label>
@@ -2047,14 +2205,26 @@
       </div>
     `;
 
+    const selFilterSesi = document.getElementById('jenis-filter-sesi');
+    if (selFilterSesi) {
+      selFilterSesi.addEventListener('change', e => {
+        jenisFilterSesi = e.target.value;
+        renderMasterJenis();
+      });
+    }
+
     const cancelBtn = document.getElementById('btn-cancel-jns');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { editJenisTarget = null; renderMasterJenis(); });
 
     document.getElementById('form-jenis-soal').addEventListener('submit', async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const idVal = String(fd.get('ID_Jenis') || '').trim().toUpperCase();
+      const kodeVal = String(fd.get('Kode_Soal') || idVal).trim().toUpperCase();
       const item = {
-        ID_Jenis: String(fd.get('ID_Jenis') || '').trim().toUpperCase(),
+        ID_Jenis: idVal,
+        Kode_Soal: kodeVal,
+        ID_Sesi: String(fd.get('ID_Sesi') || '').trim(),
         Nama_Jenis_Soal: String(fd.get('Nama_Jenis_Soal') || '').trim(),
         Tipe_Penilaian: fd.get('Tipe_Penilaian'),
         Bobot_Default: Number(fd.get('Bobot_Default')) || 20,
@@ -2068,7 +2238,7 @@
       editJenisTarget = null;
       Store.persistData();
       renderMasterJenis();
-      toast(`Jenis soal "${item.Nama_Jenis_Soal}" berhasil disimpan!`, 'success');
+      toast(`Jenis soal "${item.Nama_Jenis_Soal}" (Kode: ${item.Kode_Soal}) berhasil disimpan!`, 'success');
       await api('simpanJenisSoal', item);
     });
 
@@ -2088,6 +2258,239 @@
         renderMasterJenis();
         toast(`Jenis soal ${id} dihapus.`, 'warning');
         await api('hapusJenisSoal', { ID_Jenis: id });
+      });
+    });
+  }
+
+  // ==========================================================================
+  // 11B. RENDER VIEW: PENGATURAN (Pengaturan User & Pembagian Role)
+  // ==========================================================================
+  let editUserTarget = null;
+  let userRoleFilter = '';
+
+  function renderPengaturan() {
+    const el = document.getElementById('view-pengaturan');
+    if (!el) return;
+    const allUsers = Store.data.penggunaInternal || [];
+    const list = userRoleFilter ? allUsers.filter(u => u.Role === userRoleFilter) : allUsers;
+
+    const countAdmin = allUsers.filter(u => u.Role === 'ADMIN_PANITIA').length;
+    const countPenguji = allUsers.filter(u => u.Role === 'PENGUJI').length;
+    const countPpk = allUsers.filter(u => u.Role === 'PPK_PIMPINAN').length;
+
+    const cur = editUserTarget || {
+      ID_User: '',
+      Nama_Lengkap: '',
+      NIP_Jabatan: '',
+      Email: '',
+      Role: 'PENGUJI',
+      Status_Aktif: 'TRUE'
+    };
+
+    const roleBadge = (r) => {
+      if (r === 'ADMIN_PANITIA') return '<span class="badge badge-success">ADMIN PANITIA</span>';
+      if (r === 'PENGUJI') return '<span class="badge badge-info">TIM PENGUJI</span>';
+      return '<span class="badge badge-warning">PPK / PIMPINAN</span>';
+    };
+
+    el.innerHTML = `
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <span class="badge badge-info mb-2">PENGATURAN SISTEM &amp; HAK AKSES (RBAC)</span>
+            <h1 class="text-xl font-bold text-navy mt-1">Pengaturan User &amp; Pembagian Role</h1>
+            <p class="text-xs text-muted mt-1">Kelola akun internal PTUN, tentukan pembagian peran (Admin Panitia, Tim Penguji, PPK/Pimpinan), tambah akun baru, atau hapus akun yang sudah tidak bertugas.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="user-role-filter" class="form-control" style="width:210px;">
+              <option value="">Semua Role (${allUsers.length})</option>
+              <option value="ADMIN_PANITIA" ${userRoleFilter === 'ADMIN_PANITIA' ? 'selected' : ''}>Admin Panitia (${countAdmin})</option>
+              <option value="PENGUJI" ${userRoleFilter === 'PENGUJI' ? 'selected' : ''}>Tim Penguji (${countPenguji})</option>
+              <option value="PPK_PIMPINAN" ${userRoleFilter === 'PPK_PIMPINAN' ? 'selected' : ''}>PPK / Pimpinan (${countPpk})</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Ringkasan Role -->
+        <div class="grid-3">
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">Admin Panitia (Akses Penuh)</div>
+            <div class="text-2xl font-bold text-emerald mt-1">${countAdmin} <span class="text-xs font-normal text-muted">Akun</span></div>
+          </div>
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">Tim Penguji (Bank Soal, Monitor &amp; Koreksi)</div>
+            <div class="text-2xl font-bold text-navy mt-1">${countPenguji} <span class="text-xs font-normal text-muted">Akun</span></div>
+          </div>
+          <div class="card">
+            <div class="text-xs text-muted font-semibold">PPK / Pimpinan (Verifikator Read-Only)</div>
+            <div class="text-2xl font-bold text-navy mt-1">${countPpk} <span class="text-xs font-normal text-muted">Akun</span></div>
+          </div>
+        </div>
+
+        <div class="grid-split-65-35">
+          <!-- Daftar Akun User -->
+          <div class="card flex flex-col gap-3">
+            <h2 class="text-sm font-bold text-navy">Daftar Akun Pengguna Internal (${list.length})</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID &amp; Nama Lengkap</th>
+                    <th>Email / NIP</th>
+                    <th>Role Akses</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${list.map(u => {
+                    const isSelf = Store.session && String(Store.session.uid) === String(u.ID_User);
+                    const isAktif = String(u.Status_Aktif).toUpperCase() !== 'FALSE';
+                    return `
+                      <tr>
+                        <td>
+                          <div class="font-bold text-navy">${esc(u.Nama_Lengkap)} ${isSelf ? '<span class="badge badge-neutral">Anda</span>' : ''}</div>
+                          <div class="code-token text-xs text-muted">${esc(u.ID_User)}</div>
+                        </td>
+                        <td>
+                          <div class="text-xs font-semibold">${esc(u.Email)}</div>
+                          <div class="text-xs text-muted">${esc(u.NIP_Jabatan || '-')}</div>
+                        </td>
+                        <td>${roleBadge(u.Role)}</td>
+                        <td class="text-center">
+                          ${isAktif ? '<span class="badge badge-success">Aktif</span>' : '<span class="badge badge-danger">Nonaktif</span>'}
+                        </td>
+                        <td class="text-right">
+                          <div class="flex justify-end gap-1">
+                            <button type="button" class="btn btn-sm btn-secondary" data-edit-user="${esc(u.ID_User)}">Edit</button>
+                            ${!isSelf ? `<button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-del-user="${esc(u.ID_User)}">Hapus</button>` : ''}
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('') || '<tr><td colspan="5" class="text-center text-muted">Belum ada akun pengguna untuk role ini.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Form Tambah / Edit Akun User -->
+          <div class="card">
+            <h2 class="text-sm font-bold text-navy mb-3">${editUserTarget ? 'Edit Akun: ' + esc(cur.ID_User) : '+ Tambah Akun User Baru'}</h2>
+            <form id="form-pengaturan-user" class="flex flex-col gap-3">
+              <div class="form-group">
+                <label class="form-label">ID Pengguna (Kosongkan untuk Otomatis)</label>
+                <input type="text" name="ID_User" class="form-control code-token" placeholder="Contoh: USR-004" value="${esc(cur.ID_User)}" ${editUserTarget ? 'readonly' : ''} />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Nama Lengkap &amp; Gelar</label>
+                <input type="text" name="Nama_Lengkap" class="form-control" placeholder="Contoh: Budi Santoso, S.H., M.H." value="${esc(cur.Nama_Lengkap)}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">NIP / Jabatan</label>
+                <input type="text" name="NIP_Jabatan" class="form-control code-token" placeholder="198501012010011001" value="${esc(cur.NIP_Jabatan || '')}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Email Dinas (Login)</label>
+                <input type="email" name="Email" class="form-control" placeholder="nama@ptun.go.id" value="${esc(cur.Email)}" required />
+              </div>
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Pembagian Role</label>
+                  <select name="Role" class="form-control" required>
+                    <option value="ADMIN_PANITIA" ${cur.Role === 'ADMIN_PANITIA' ? 'selected' : ''}>ADMIN_PANITIA (Penuh)</option>
+                    <option value="PENGUJI" ${cur.Role === 'PENGUJI' ? 'selected' : ''}>PENGUJI (Soal &amp; Koreksi)</option>
+                    <option value="PPK_PIMPINAN" ${cur.Role === 'PPK_PIMPINAN' ? 'selected' : ''}>PPK_PIMPINAN (Verifikator)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Status Akun</label>
+                  <select name="Status_Aktif" class="form-control">
+                    <option value="TRUE" ${String(cur.Status_Aktif).toUpperCase() !== 'FALSE' ? 'selected' : ''}>Aktif</option>
+                    <option value="FALSE" ${String(cur.Status_Aktif).toUpperCase() === 'FALSE' ? 'selected' : ''}>Nonaktif</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">${editUserTarget ? 'Kata Sandi Baru (Opsional — kosongkan jika tetap)' : 'Kata Sandi Login (Min. 6 karakter)'}</label>
+                <input type="text" name="Password" class="form-control" placeholder="${editUserTarget ? 'Biarkan kosong jika tidak diubah' : 'Minimal 6 karakter'}" ${editUserTarget ? '' : 'minlength="6" required'} />
+              </div>
+              <div class="flex gap-2 mt-2">
+                ${editUserTarget ? '<button type="button" id="btn-cancel-user" class="btn btn-secondary">Batal</button>' : ''}
+                <button type="submit" class="btn btn-primary w-full">${editUserTarget ? 'Simpan Perubahan Akun' : 'Tambah Akun User'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const selRoleFilter = document.getElementById('user-role-filter');
+    if (selRoleFilter) {
+      selRoleFilter.addEventListener('change', e => {
+        userRoleFilter = e.target.value;
+        renderPengaturan();
+      });
+    }
+
+    const cancelUserBtn = document.getElementById('btn-cancel-user');
+    if (cancelUserBtn) cancelUserBtn.addEventListener('click', () => { editUserTarget = null; renderPengaturan(); });
+
+    document.getElementById('form-pengaturan-user').addEventListener('submit', async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {
+        ID_User: String(fd.get('ID_User') || '').trim().toUpperCase(),
+        Nama_Lengkap: String(fd.get('Nama_Lengkap') || '').trim(),
+        NIP_Jabatan: String(fd.get('NIP_Jabatan') || '').trim(),
+        Email: String(fd.get('Email') || '').trim().toLowerCase(),
+        Role: fd.get('Role'),
+        Status_Aktif: fd.get('Status_Aktif'),
+        Password: String(fd.get('Password') || '').trim()
+      };
+
+      const res = await api('simpanPenggunaInternal', payload);
+      if (!res || !res.success) {
+        toast((res && res.message) || 'Gagal menyimpan akun user.', 'error');
+        return;
+      }
+
+      const saved = res.item || payload;
+      Store.data.penggunaInternal = Store.data.penggunaInternal || [];
+      const idx = Store.data.penggunaInternal.findIndex(x => x.ID_User === saved.ID_User);
+      if (idx > -1) Store.data.penggunaInternal[idx] = Object.assign(Store.data.penggunaInternal[idx], saved);
+      else Store.data.penggunaInternal.push(saved);
+
+      editUserTarget = null;
+      Store.persistData();
+      renderPengaturan();
+      toast(res.message || `Akun ${saved.Nama_Lengkap} (${saved.Role}) berhasil disimpan!`, 'success');
+    });
+
+    el.querySelectorAll('[data-edit-user]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-edit-user');
+        editUserTarget = (Store.data.penggunaInternal || []).find(x => x.ID_User === id) || null;
+        renderPengaturan();
+      });
+    });
+
+    el.querySelectorAll('[data-del-user]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-del-user');
+        const target = (Store.data.penggunaInternal || []).find(x => x.ID_User === id);
+        if (!confirm(`Hapus akun ${target ? target.Nama_Lengkap + ' (' + target.Email + ')' : id}?`)) return;
+
+        const res = await api('hapusPenggunaInternal', { ID_User: id });
+        if (!res || !res.success) {
+          toast((res && res.message) || 'Gagal menghapus akun.', 'error');
+          return;
+        }
+        Store.data.penggunaInternal = (Store.data.penggunaInternal || []).filter(x => x.ID_User !== id);
+        if (editUserTarget && editUserTarget.ID_User === id) editUserTarget = null;
+        Store.persistData();
+        renderPengaturan();
+        toast(`Akun ${id} berhasil dihapus.`, 'warning');
       });
     });
   }
@@ -4053,28 +4456,37 @@
     });
 
     // Mobile Menu Drawer
-    document.getElementById('btn-mobile-menu').addEventListener('click', () => {
-      document.getElementById('sidebar').classList.add('open');
-      document.getElementById('sidebar-backdrop').classList.remove('hidden');
-    });
+    const btnMobileMenu = document.getElementById('btn-mobile-menu');
+    if (btnMobileMenu) {
+      btnMobileMenu.addEventListener('click', () => {
+        document.getElementById('sidebar').classList.add('open');
+        document.getElementById('sidebar-backdrop').classList.remove('hidden');
+      });
+    }
     document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
 
-    // Pencarian Cepat Header Global
-    document.getElementById('global-search-input').addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
-        const q = e.target.value.trim();
-        if (!q) return;
-        lapSearch = q;
-        navigate('laporan-ba');
-      }
-    });
+    // Pencarian Cepat Header Global (opsional jika elemen ada)
+    const globalSearchInp = document.getElementById('global-search-input');
+    if (globalSearchInp) {
+      globalSearchInp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          const q = e.target.value.trim();
+          if (!q) return;
+          lapSearch = q;
+          navigate('laporan-ba');
+        }
+      });
+    }
 
     // Sinkronisasi Manual & Logout
-    document.getElementById('btn-sync-now').addEventListener('click', async () => {
-      toast('Menyinkronkan data terbaru...', 'info');
-      await revalidateAdminBackground(true);
-      toast('Data tersinkronisasi!', 'success');
-    });
+    const btnSyncNow = document.getElementById('btn-sync-now');
+    if (btnSyncNow) {
+      btnSyncNow.addEventListener('click', async () => {
+        toast('Menyinkronkan data terbaru...', 'info');
+        await revalidateAdminBackground(true);
+        toast('Data tersinkronisasi!', 'success');
+      });
+    }
 
     document.getElementById('btn-logout-internal').addEventListener('click', () => {
       Store.clearSession();

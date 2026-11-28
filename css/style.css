@@ -483,6 +483,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: var(--surface-low);
 }
 
+.mobile-menu-fab {
+  display: none;
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 45;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  color: var(--navy);
+  background: var(--surface-white);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
 .header-search {
   position: relative;
   width: 280px;
@@ -1174,7 +1191,8 @@ input[type="range"].judicial-slider {
   .main-column {
     margin-left: 0;
   }
-  .mobile-menu-btn {
+  .mobile-menu-btn,
+  .mobile-menu-fab {
     display: inline-flex;
   }
   .login-card {

@@ -260,6 +260,12 @@
               <span class="nav-link-text">Audit, Keamanan &amp; Migrasi</span>
             </span>
           </button>
+          <button type="button" class="nav-link" data-route="pengaturan" data-roles="ADMIN_PANITIA">
+            <span class="nav-link-left">
+              <span class="material-symbols-outlined">settings</span>
+              <span class="nav-link-text">Pengaturan</span>
+            </span>
+          </button>
         </nav>
       </div>
 
@@ -277,40 +283,10 @@
 
     <!-- Kolom Utama -->
     <div class="main-column">
-      <header class="top-header">
-        <div class="header-left">
-          <button type="button" id="btn-mobile-menu" class="mobile-menu-btn" aria-label="Buka Menu">
-            <span class="material-symbols-outlined">menu</span>
-          </button>
-          <span class="material-symbols-outlined text-muted" style="font-size:20px;">domain</span>
-          <span class="text-xs font-semibold text-muted" id="hdr-instansi">Portal Seleksi PTUN</span>
-          <span class="text-muted">/</span>
-          <span class="font-heading font-bold text-sm text-navy" id="hdr-page-title">Dashboard</span>
-        </div>
-
-        <div class="header-search">
-          <span class="material-symbols-outlined">search</span>
-          <input type="text" id="global-search-input" placeholder="Cari cepat peserta, LPBH, atau soal..." />
-        </div>
-
-        <div class="header-right">
-          <div id="perf-telemetry" class="perf-pill" title="Telemetri Latensi API & Cache">
-            <span class="material-symbols-outlined" style="font-size:14px; color:var(--success-solid);">speed</span>
-            <span id="perf-label">0ms • Cache Ready</span>
-          </div>
-          <button type="button" id="btn-sync-now" class="btn btn-sm btn-secondary" title="Segarkan data dari server">
-            <span class="material-symbols-outlined" style="font-size:16px;">sync</span>
-            <span>Sinkron</span>
-          </button>
-          <div class="user-chip">
-            <div id="hdr-user-avatar" class="avatar-circle">PT</div>
-            <div>
-              <div id="hdr-user-name" class="font-heading font-bold text-xs text-navy">Panitia PTUN</div>
-              <div id="hdr-user-role" class="text-xs text-muted" style="font-size:11px;">ADMIN_PANITIA</div>
-            </div>
-          </div>
-        </div>
-      </header>
+      <!-- Tombol Menu Mobile-Only (Tersembunyi di Desktop) -->
+      <button type="button" id="btn-mobile-menu" class="mobile-menu-fab" aria-label="Buka Menu">
+        <span class="material-symbols-outlined">menu</span>
+      </button>
 
       <!-- Kontainer Halaman Hidup (Living SPA Views — 0ms Switch) -->
       <main id="page-canvas" class="page-canvas">
@@ -323,6 +299,7 @@
         <section id="view-koreksi-kasus" class="spa-view hidden"></section>
         <section id="view-laporan-ba" class="spa-view hidden"></section>
         <section id="view-log-audit" class="spa-view hidden"></section>
+        <section id="view-pengaturan" class="spa-view hidden"></section>
       </main>
 
       <footer class="official-footer">
