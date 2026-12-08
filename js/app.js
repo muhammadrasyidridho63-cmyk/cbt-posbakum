@@ -1,11 +1,11 @@
 /**
  * ============================================================================
- * CAT-POSBAKUM PTUN — Frontend SPA Engine (Instant UX PRO + Scale Turbo)
+ * CAT-POSBAKUM PTUN — Frontend SPA Engine (GAS Scale Turbo 2)
  * ============================================================================
- * - 0ms Menu & Data Transitions (Living SPA Views + In-Memory & LocalStorage SWR)
+ * - 0ms Menu & Data Transitions (Living SPA Views + SWR sessionStorage per-uid)
  * - CORS-Safe Pure REST Fetch ('Content-Type': 'text/plain;charset=utf-8')
- * - Deduplikasi Request In-Flight (_inflight + _writeEpoch) & Idempotent reqId
- * - Adaptive Visibility-Aware Polling (aktif hanya saat tab terlihat)
+ * - Safe Retry (Hanya BACA & SERVER_BUSY), Sliding Token, Idempotent reqId
+ * - _sesudah 1-Trip Write+Sync, Intent Prefetch, Adaptive Visibility Polling
  * - Client-Side RFC-4180 CSV Parser & Validator + UTF-8 BOM CSV Exporter
  * - Deterministic SVG QR Matrix & Official A4 Berita Acara Print/PDF Engine
  * ============================================================================
@@ -14,7 +14,8 @@
   'use strict';
 
   const STORAGE_NS = 'cat_ptun_v3_';
-  const FRESH_TTL_MS = 60000;
+  const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam, sama dengan SESI_JAM backend
+  const FRESH_TTL_MS = 30000; // SWR 30 detik (gas-scale-turbo2)
 
   // ==========================================================================
   // 1. KONFIGURASI URL API & DETEKSI MODE (LIVE GAS vs SIMULASI LOKAL)
@@ -32,6 +33,40 @@
 
   function isLiveMode() {
     return !!getGasUrl();
+  }
+
+  // Mode demo eksplisit (?demo=1): hanya untuk latihan internal di mode simulasi.
+  function isExplicitDemo() {
+    if (isLiveMode()) return false;
+    try {
+      return new URLSearchParams(window.location.search).get('demo') === '1';
+    } catch (_) { return false; }
+  }
+
+  // Kunci jawaban & kredensial TIDAK BOLEH tersimpan di perangkat (F-K1/F-K3).
+  // Sanitasi ini dijalankan saat memuat data dan sebelum menulis localStorage.
+  function stripSecretsFromData(data) {
+    if (!data || typeof data !== 'object') return data;
+    const clean = JSON.parse(JSON.stringify(data));
+    (clean.bankSoal || []).forEach(q => { delete q.Kunci_Jawaban; });
+    (clean.penggunaInternal || []).forEach(u => { delete u._demoPass; });
+    delete clean.demoPins;
+    return clean;
+  }
+
+  // Hapus salinan lama (sebelum perbaikan) yang masih berisi kunci/kredensial.
+  function purgeLegacySecretKeys() {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+      keys.forEach(k => {
+        if (!k || k.indexOf(STORAGE_NS) !== 0) return;
+        const v = localStorage.getItem(k) || '';
+        if (v.indexOf('Kunci_Jawaban') !== -1 || v.indexOf('_demoPass') !== -1 || v.indexOf('demoPins') !== -1) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch (_) {}
   }
 
   // ==========================================================================
@@ -132,15 +167,15 @@
     const now = new Date().toISOString();
     return {
       pengaturan: {
-        NAMA_INSTANSI: 'Pengadilan Tata Usaha Negara Jakarta',
-        ALAMAT_INSTANSI: 'Jl. Sentra Primer Baru Timur, Pulo Gebang, Jakarta Timur',
-        KONTAK_PANITIA: '(021) 4870-5268 • panitia.posbakum@ptun-jakarta.go.id',
-        WEBSITE_RESMI: 'ptun-jakarta.go.id',
+        NAMA_INSTANSI: 'Pengadilan Tata Usaha Negara Palembang',
+        ALAMAT_INSTANSI: '[ISI — Alamat PTUN Palembang]',
+        KONTAK_PANITIA: '[ISI — Kontak panitia seleksi]',
+        WEBSITE_RESMI: '[ISI — Situs resmi PTUN Palembang]',
         KETUA_PANITIA: 'Dr. Hendra Wijaya, S.H., M.H.',
         NIP_KETUA_PANITIA: '19780512 200312 1 002',
         NAMA_PPK: 'Irfan Syahputra, S.E., S.H., M.M.',
         NIP_PPK: '19820918 200904 1 005',
-        NOMOR_BA_PREFIX: 'W2-TUN1/BA-POSBAKUM/XI/2026',
+        NOMOR_BA_PREFIX: 'W2.TUN.01/BA-POSBAKUM/XI/2026',
         BOBOT_PG_PERSEN: '60',
         BOBOT_KASUS_PERSEN: '40',
         MAKS_PINDAH_TAB: '3',
@@ -202,7 +237,6 @@
           Email: 'panitia@ptun.go.id',
           Role: 'ADMIN_PANITIA',
           Status_Aktif: 'TRUE',
-          _demoPass: 'panitia2026'
         },
         {
           ID_User: 'USR-002',
@@ -211,7 +245,6 @@
           Email: 'penguji@ptun.go.id',
           Role: 'PENGUJI',
           Status_Aktif: 'TRUE',
-          _demoPass: 'penguji2026'
         },
         {
           ID_User: 'USR-003',
@@ -220,7 +253,6 @@
           Email: 'ppk@ptun.go.id',
           Role: 'PPK_PIMPINAN',
           Status_Aktif: 'TRUE',
-          _demoPass: 'ppk2026'
         }
       ],
       bankSoal: [
@@ -235,7 +267,6 @@
           Opsi_C: 'Konkret, individual, namun masih memerlukan persetujuan Gubernur selaku wakil pemerintah pusat.',
           Opsi_D: 'Perbuatan hukum perdata pemerintah dalam pemutusan kontrak pengadaan alat kesehatan.',
           Opsi_E: 'Keputusan yang diterbitkan atas dasar hasil penyidikan tindak pidana kesehatan.',
-          Kunci_Jawaban: 'B',
           Panduan_Rubrik: '',
           Bobot_Nilai: 25,
           Status_Aktif: 'TRUE',
@@ -253,7 +284,6 @@
           Opsi_C: '14 hari kerja sejak Penggugat mengirimkan somasi pertama kepada Tergugat.',
           Opsi_D: '180 hari kalender terhitung sejak terjadinya kerugian faktual di lapangan.',
           Opsi_E: 'Tidak dibatasi tenggang waktu apabila keputusan melanggar AUPB.',
-          Kunci_Jawaban: 'B',
           Panduan_Rubrik: '',
           Bobot_Nilai: 25,
           Status_Aktif: 'TRUE',
@@ -271,7 +301,6 @@
           Opsi_C: 'Mahkamah Agung pada tingkat pertama.',
           Opsi_D: 'Komisi Informasi Pusat.',
           Opsi_E: 'Pengadilan Niaga setempat.',
-          Kunci_Jawaban: 'B',
           Panduan_Rubrik: '',
           Bobot_Nilai: 25,
           Status_Aktif: 'TRUE',
@@ -289,7 +318,6 @@
           Opsi_C: '30 (tiga puluh) hari, dengan konsekuensi gugatan dinyatakan tidak dapat diterima apabila diabaikan.',
           Opsi_D: '45 (empat puluh lima) hari kerja sejak relaas panggilan.',
           Opsi_E: '90 (sembilan puluh) hari mengikuti masa daluarsa gugatan.',
-          Kunci_Jawaban: 'C',
           Panduan_Rubrik: '',
           Bobot_Nilai: 25,
           Status_Aktif: 'TRUE',
@@ -345,7 +373,7 @@
         {
           ID_Peserta: 'PST-001',
           Nama_Lengkap: 'Fadhil Rahman, S.H., M.H.',
-          Asal_LPBH: 'PBH PERADI Jakarta Timur',
+          Asal_LPBH: 'PBH PERADI Palembang',
           Jabatan_Peran: 'Advokat',
           Kode_Login: 'PSBK-2026-001',
           ID_Sesi: 'SESI-2026-01',
@@ -357,7 +385,7 @@
         {
           ID_Peserta: 'PST-002',
           Nama_Lengkap: 'Annisa Rahmawati, S.H.',
-          Asal_LPBH: 'LBH Keadilan Jakarta',
+          Asal_LPBH: 'LBH Keadilan Palembang',
           Jabatan_Peran: 'Advokat',
           Kode_Login: 'PSBK-2026-002',
           ID_Sesi: 'SESI-2026-01',
@@ -393,7 +421,7 @@
         {
           ID_Peserta: 'PST-005',
           Nama_Lengkap: 'Retno Indrawati, S.H.',
-          Asal_LPBH: 'PBH PERADI Jakarta Timur',
+          Asal_LPBH: 'PBH PERADI Palembang',
           Jabatan_Peran: 'Advokat',
           Kode_Login: 'PSBK-2026-005',
           ID_Sesi: 'SESI-2026-01',
@@ -512,17 +540,20 @@
         'SESI-2026-01': { kode: 'BA-SESI-2026-01-2026', sig: 'PTUN9F4A2C8E11B7' },
         'SESI-2026-02': { kode: 'BA-SESI-2026-02-2026', sig: 'PTUN3D8B1E74C9A2' }
       },
-      demoPins: {
-        'PSBK-2026-089': '984210',
-        'PSBK-2026-005': '112233',
-        'PSBK-2026-006': '445566'
-      }
     };
   }
 
   // ==========================================================================
-  // 5. STORE STATE REAKTIF & SWR LOCALSTORAGE
+  // 5. STORE STATE REAKTIF & SESSIONSTORAGE PER-PENGGUNA (TURBO 2 §4.2)
   // ==========================================================================
+  function getBootStorageKey(uid) {
+    return STORAGE_NS + 'boot_' + String(uid || 'anon');
+  }
+
+  function getSwrStorageKey(uid) {
+    return STORAGE_NS + 'swr_' + String(uid || 'anon');
+  }
+
   const Store = {
     session: null,
     token: '',
@@ -551,57 +582,371 @@
     },
 
     init() {
-      const savedSession = localStorage.getItem(STORAGE_NS + 'session');
-      const savedToken = localStorage.getItem(STORAGE_NS + 'token');
-      const savedData = localStorage.getItem(STORAGE_NS + 'data');
-      if (savedData) {
-        try { this.data = JSON.parse(savedData); } catch (_) { this.data = null; }
+      purgeLegacySecretKeys();
+      // Hapus sisa sesi & data operasional lama di localStorage (Turbo2 §4.2 + F-K4)
+      localStorage.removeItem(STORAGE_NS + 'session');
+      localStorage.removeItem(STORAGE_NS + 'token');
+      localStorage.removeItem(STORAGE_NS + 'expiresAt');
+      localStorage.removeItem(STORAGE_NS + 'data');
+      let savedSession = null;
+      let savedToken = null;
+      let savedExpiresAt = null;
+      try {
+        savedSession = sessionStorage.getItem(STORAGE_NS + 'session');
+        savedToken = sessionStorage.getItem(STORAGE_NS + 'token');
+        savedExpiresAt = sessionStorage.getItem(STORAGE_NS + 'expiresAt');
+      } catch (_) {}
+
+      if (savedSession && savedToken) {
+        const expMs = Number(savedExpiresAt) || 0;
+        if (!expMs || Date.now() > expMs) {
+          this.clearSession();
+        } else {
+          try {
+            this.session = JSON.parse(savedSession);
+            this.token = savedToken;
+          } catch (_) {
+            this.session = null;
+            this.token = '';
+          }
+        }
       }
+
+      const uid = this.session && this.session.uid;
+      if (uid) {
+        try {
+          const bootRaw = sessionStorage.getItem(getBootStorageKey(uid));
+          if (bootRaw) {
+            this.data = stripSecretsFromData(JSON.parse(bootRaw));
+            this.lastDataHash = computeAdminDataHash(this.data);
+          }
+        } catch (_) { this.data = null; }
+        Data.pulihkanSesi(uid);
+      } else {
+        try {
+          const pubRaw = sessionStorage.getItem(STORAGE_NS + 'pub_cfg');
+          if (pubRaw) {
+            const seed = buildDefaultSeedData();
+            seed.pengaturan = Object.assign(seed.pengaturan || {}, JSON.parse(pubRaw));
+            this.data = seed;
+          }
+        } catch (_) {}
+      }
+
       if (!this.data) {
         this.data = buildDefaultSeedData();
         this.persistData();
-      }
-      if (savedSession && savedToken) {
-        try {
-          this.session = JSON.parse(savedSession);
-          this.token = savedToken;
-        } catch (_) {
-          this.session = null;
-          this.token = '';
-        }
       }
     },
 
     persistData() {
       try {
-        localStorage.setItem(STORAGE_NS + 'data', JSON.stringify(this.data));
+        const clean = stripSecretsFromData(this.data);
+        if (this.session && this.session.uid) {
+          sessionStorage.setItem(getBootStorageKey(this.session.uid), JSON.stringify(clean));
+        } else if (clean && clean.pengaturan) {
+          sessionStorage.setItem(STORAGE_NS + 'pub_cfg', JSON.stringify(clean.pengaturan));
+        }
       } catch (_) {}
     },
 
     saveSession(user, token) {
       this.session = user;
       this.token = token;
-      localStorage.setItem(STORAGE_NS + 'session', JSON.stringify(user));
-      localStorage.setItem(STORAGE_NS + 'token', token);
+      const expiresAt = Date.now() + SESSION_TTL_MS;
+      try {
+        sessionStorage.setItem(STORAGE_NS + 'session', JSON.stringify(user));
+        sessionStorage.setItem(STORAGE_NS + 'token', token);
+        sessionStorage.setItem(STORAGE_NS + 'expiresAt', String(expiresAt));
+      } catch (_) {}
+      localStorage.removeItem(STORAGE_NS + 'session');
+      localStorage.removeItem(STORAGE_NS + 'token');
+      localStorage.removeItem(STORAGE_NS + 'expiresAt');
+      localStorage.removeItem(STORAGE_NS + 'data');
     },
 
     clearSession() {
+      const prevUid = this.session && this.session.uid;
       this.session = null;
       this.token = '';
+      this.lastSyncAt = 0;
+      this.lastDataHash = '';
       if (this.cbtState.timerId) clearInterval(this.cbtState.timerId);
+      Data.hapusSemua(prevUid);
+      try {
+        sessionStorage.removeItem(STORAGE_NS + 'session');
+        sessionStorage.removeItem(STORAGE_NS + 'token');
+        sessionStorage.removeItem(STORAGE_NS + 'expiresAt');
+        if (prevUid) {
+          sessionStorage.removeItem(getBootStorageKey(prevUid));
+          sessionStorage.removeItem(getSwrStorageKey(prevUid));
+        }
+      } catch (_) {}
       localStorage.removeItem(STORAGE_NS + 'session');
       localStorage.removeItem(STORAGE_NS + 'token');
+      localStorage.removeItem(STORAGE_NS + 'expiresAt');
+      localStorage.removeItem(STORAGE_NS + 'data');
+      try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+        keys.forEach(k => {
+          if (k && k.indexOf(STORAGE_NS + 'cbt_') === 0) localStorage.removeItem(k);
+        });
+      } catch (_) {}
     }
   };
 
+  function computeAdminDataHash(d) {
+    if (!d) return '';
+    return [
+      simpleHash(d.bankSoal),
+      simpleHash(d.masterJenis),
+      simpleHash(d.sesiUjian),
+      simpleHash(d.peserta),
+      simpleHash(d.jawabanHasil),
+      simpleHash(d.pengaturan),
+      simpleHash(d.penggunaInternal)
+    ].join(':');
+  }
+
   // ==========================================================================
-  // 6. KLIEN API REST TEROPTIMASI (Deduplikasi, Retry, Idempotensi, Anti-CORS)
+  // 6. KLIEN API REST & LAYER DATA SWR TURBO 2 (Deduplikasi, Batch, _sesudah)
   // ==========================================================================
   const _inflight = {};
   let _writeEpoch = 0;
 
+  // Aksi real-time CBT & Monitor Live dikecualikan dari SWR/L2 cache
+  const READ_ACTIONS = new Set([
+    'publicConfig', 'adminBootstrap', 'pesertaBootstrap', 'monitorPoll', 'verifikasiBeritaAcara', 'batch'
+  ]);
+  const SWR_CACHEABLE_READS = new Set([
+    'publicConfig', 'adminBootstrap'
+  ]);
+  const ADMIN_SYNC_WRITE_ACTIONS = new Set([
+    'simpanJenisSoal', 'hapusJenisSoal', 'simpanSoal', 'importBankSoalCsv',
+    'toggleStatusSoal', 'hapusSoal', 'simpanSesiUjian', 'putarTokenSesi',
+    'resetSesiUjian', 'hapusSesiUjian', 'aturWaktuSesi', 'tambahWaktuPeserta',
+    'simpanPeserta', 'resetPinPesertaApi', 'resetStatusPesertaApi', 'hapusPeserta',
+    'simpanPenggunaInternal', 'hapusPenggunaInternal', 'simpanPengaturan',
+    'bekukanPesertaUjian', 'simpanKoreksiKasus', 'migrasiEksekusi'
+  ]);
+
+  function debounceFn(fn, ms) {
+    let t = null;
+    return function () {
+      const args = arguments;
+      const ctx = this;
+      clearTimeout(t);
+      t = setTimeout(() => fn.apply(ctx, args), ms);
+    };
+  }
+
+  const triggerDrainNotif = debounceFn(() => {
+    if (!isLiveMode()) return;
+    fetch(getGasUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'drainNotif', data: {} })
+    }).catch(() => {});
+  }, 600);
+
+  function hangatkanGas(lingkup = 'admin') {
+    if (!isLiveMode()) return;
+    try {
+      const k = STORAGE_NS + 'warm_' + lingkup;
+      const t = Number(sessionStorage.getItem(k) || 0);
+      if (Date.now() - t < 240000) return; // maks 1x per 4 menit
+      sessionStorage.setItem(k, String(Date.now()));
+      fetch(getGasUrl() + '?w=' + encodeURIComponent(lingkup), { mode: 'no-cors' }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function terapkanBootstrapAdmin(bootData, isFromNetwork = true) {
+    if (!bootData || typeof bootData !== 'object') return false;
+    Store.lastSyncAt = Date.now();
+    const newHash = computeAdminDataHash(bootData);
+    const changed = newHash !== Store.lastDataHash;
+    Store.lastDataHash = newHash;
+    Store.data = Object.assign(Store.data || {}, bootData);
+    Store.persistData();
+    if (changed || isFromNetwork) {
+      applyBrandingSettings();
+      applyFooterSettings();
+      updateNavBadges();
+    }
+    return changed;
+  }
+
+  const segarkanDiam = debounceFn(() => {
+    if (!Store.session || Store.session.role === 'PESERTA') return;
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot && !modalRoot.classList.contains('hidden')) return;
+    const activeEl = document.activeElement;
+    const canvas = document.getElementById('page-canvas');
+    if (activeEl && canvas && canvas.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) {
+      return;
+    }
+    const prevWinY = window.scrollY;
+    const prevCanvasScroll = canvas ? canvas.scrollTop : 0;
+    renderCurrentRoute();
+    if (canvas) canvas.scrollTop = prevCanvasScroll;
+    window.scrollTo(0, prevWinY);
+  }, 120);
+
+  const Data = {
+    c: {},
+    inflight: {},
+    epoch: 0,
+    dipakai: {},
+    antre: null,
+    SEGAR: FRESH_TTL_MS,
+
+    kunci(a, p) {
+      return a + '|' + JSON.stringify(p || {});
+    },
+
+    ambil(a, p = {}, o = {}) {
+      if (!SWR_CACHEABLE_READS.has(a)) {
+        return api(a, p, o).then(r => (r && r.success ? r.data : null));
+      }
+      const k = this.kunci(a, p);
+      const e = this.c[k];
+      const segar = o.ttl == null ? this.SEGAR : o.ttl;
+      this.dipakai[k] = 1;
+      if (e && !o.paksa && !e.tulis) {
+        if (e.basi || Date.now() - e.t > segar) {
+          this._jaringan(a, p, k, true);
+        }
+        return Promise.resolve(e.d);
+      }
+      return this._jaringan(a, p, k, false, !!o.paksa);
+    },
+
+    _jaringan(a, p, k, latar, paksa = false) {
+      const ep = this.epoch;
+      if (this.inflight[k]) return this.inflight[k];
+      const pr = this._antre(a, p, latar, paksa).then(d => {
+        delete this.inflight[k];
+        if (ep !== this.epoch && latar) return d;
+        const lama = this.c[k];
+        const h = simpleHash(d);
+        this.c[k] = { d: d, t: Date.now(), h: h };
+        this.simpanSesi();
+        if (a === 'adminBootstrap' && d) {
+          const changed = terapkanBootstrapAdmin(d, true);
+          if (latar && lama && lama.h !== h && this.dipakai[k] && changed) {
+            segarkanDiam();
+          }
+        }
+        return d;
+      }, err => {
+        delete this.inflight[k];
+        if (latar) return null;
+        throw err;
+      });
+      this.inflight[k] = pr;
+      return pr;
+    },
+
+    _antre(a, p, diam, paksa = false) {
+      return new Promise((ok, gagal) => {
+        if (!this.antre) {
+          this.antre = [];
+          setTimeout(() => this._kirimAntre(), 0);
+        }
+        const payload = paksa ? Object.assign({ _fresh: true }, p || {}) : (p || {});
+        this.antre.push({ a, p: payload, ok, gagal, diam });
+      });
+    },
+
+    _kirimAntre() {
+      const q = this.antre;
+      this.antre = null;
+      while (q && q.length) {
+        const paket = q.splice(0, 10);
+        if (paket.length === 1) {
+          const j = paket[0];
+          api(j.a, j.p, { diam: j.diam }).then(res => {
+            if (res && res.success) j.ok(res.data);
+            else j.gagal(new Error((res && res.message) || 'Gagal memuat data.'));
+          }, j.gagal);
+          continue;
+        }
+        api('batch', { calls: paket.map(j => ({ action: j.a, data: j.p })) }, { diam: paket.every(j => j.diam) })
+          .then(res => {
+            const hasil = (res && res.results) || [];
+            paket.forEach((j, i) => {
+              const r = hasil[i] || {};
+              if (r && r.success) j.ok(r.data);
+              else j.gagal(new Error((r && r.message) || 'Gagal memuat data batch.'));
+            });
+          }, err => paket.forEach(j => j.gagal(err)));
+      }
+    },
+
+    setelahTulis(sesudahReq, sesudahRes) {
+      this.epoch++;
+      Object.keys(this.c).forEach(k => {
+        this.c[k].basi = true;
+        this.c[k].tulis = true;
+      });
+      if (Array.isArray(sesudahRes) && Array.isArray(sesudahReq)) {
+        sesudahRes.forEach((r, i) => {
+          const req = sesudahReq[i];
+          const act = Array.isArray(req) ? req[0] : (req && req.action);
+          const pl = Array.isArray(req) ? (req[1] || {}) : ((req && req.data) || {});
+          if (r && r.success && act && r.data !== undefined) {
+            const key = this.kunci(act, pl);
+            this.c[key] = { d: r.data, t: Date.now(), h: simpleHash(r.data) };
+            if (act === 'adminBootstrap') {
+              const changed = terapkanBootstrapAdmin(r.data, true);
+              if (changed) segarkanDiam();
+            }
+          }
+        });
+        this.simpanSesi();
+      }
+    },
+
+    hapusSemua(uidOpt) {
+      this.c = {};
+      this.inflight = {};
+      this.dipakai = {};
+      this.epoch++;
+      try {
+        const uid = uidOpt || (Store.session && Store.session.uid);
+        if (uid) sessionStorage.removeItem(getSwrStorageKey(uid));
+      } catch (_) {}
+    },
+
+    simpanSesi: debounceFn(() => {
+      try {
+        const uid = Store.session && Store.session.uid;
+        if (!uid) return;
+        const out = {};
+        Object.keys(Data.c)
+          .sort((a, b) => (Data.c[b].t || 0) - (Data.c[a].t || 0))
+          .slice(0, 30)
+          .forEach(k => { out[k] = Data.c[k]; });
+        sessionStorage.setItem(getSwrStorageKey(uid), JSON.stringify(out));
+      } catch (_) {}
+    }, 1000),
+
+    pulihkanSesi(uid) {
+      try {
+        const raw = sessionStorage.getItem(getSwrStorageKey(uid));
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        Object.keys(parsed || {}).forEach(k => {
+          parsed[k].basi = true;
+          Data.c[k] = parsed[k];
+        });
+      } catch (_) {}
+    }
+  };
+
   async function api(action, payload = {}, opts = {}) {
-    const isRead = /^(publicConfig|adminBootstrap|pesertaBootstrap|monitorPoll|verifikasiBeritaAcara|batch)$/i.test(action);
+    const isRead = READ_ACTIONS.has(action);
     if (!isRead) {
       _writeEpoch++;
       return apiExecute(action, payload, opts, false);
@@ -622,11 +967,21 @@
 
     const url = getGasUrl();
     const reqId = opts.reqId || (isRead ? '' : genReqId());
-    const maxAttempts = isRead ? 3 : 2;
-    const timeoutMs = isRead ? 25000 : 60000;
+    const maxAttempts = isRead ? 3 : 1; // Turbo2 §9: JANGAN retry aksi TULIS saat jaringan putus!
+    const timeoutMs = isRead ? 25000 : 45000;
+
+    let bodyPayload = payload || {};
+    let sesudahReq = opts.sesudah || null;
+    if (!sesudahReq && !opts.skipSesudah && ADMIN_SYNC_WRITE_ACTIONS.has(action) && Store.session && Store.session.role !== 'PESERTA') {
+      sesudahReq = [['adminBootstrap', {}]];
+    }
+    if (sesudahReq) {
+      bodyPayload = Object.assign({}, bodyPayload, { _sesudah: sesudahReq });
+    }
 
     let lastErr = null;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let busyRetry = 0;
+    for (let attempt = 1; attempt <= maxAttempts || busyRetry > 0;) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       const t0 = performance.now();
@@ -637,7 +992,7 @@
           headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // WAJIB text/plain agar bebas CORS preflight GAS
           body: JSON.stringify({
             action: action,
-            data: payload,
+            data: bodyPayload,
             token: Store.token || '',
             reqId: reqId
           }),
@@ -647,29 +1002,43 @@
         const json = await res.json();
         Perf.record(performance.now() - t0, json.ms || 0, json.cached);
 
-        if (json && json.nq && isLiveMode()) {
-          // Picu pengurasan antrean notifikasi secara asinkron tanpa memblokir UI
-          setTimeout(() => {
-            fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({ action: 'drainNotif', data: {} })
-            }).catch(() => {});
-          }, 300);
+        // Turbo2 §3.8: perbarui token sliding secara diam-diam
+        if (json && json.tokenBaru && Store.session) {
+          Store.saveSession(Store.session, json.tokenBaru);
         }
 
-        if (!json.success && /^UNAUTH:/i.test(json.message || '')) {
+        // Turbo2 §3.5: SERVER_BUSY aman diulang otomatis (baik baca maupun tulis, karena lock belum didapat)
+        const errCode = json && json.error && json.error.code;
+        if (json && !json.success && (errCode === 'SERVER_BUSY' || /^SERVER_BUSY:/i.test(json.message || '')) && busyRetry < 2) {
+          busyRetry++;
+          await new Promise(r => setTimeout(r, 700 * busyRetry));
+          continue;
+        }
+
+        if (json && json.nq && isLiveMode()) {
+          triggerDrainNotif();
+        }
+
+        if (!json.success && (errCode === 'AUTH_REQUIRED' || /^UNAUTH:/i.test(json.message || ''))) {
           Store.clearSession();
           showShell('login');
           toast('Sesi Anda telah berakhir. Silakan login kembali.', 'warning');
+          return json;
+        }
+
+        if (!isRead && action !== 'batch' && json && json.success) {
+          Data.setelahTulis(sesudahReq, json.sesudah);
         }
         return json;
       } catch (err) {
         clearTimeout(timer);
         lastErr = err;
-        if (attempt < maxAttempts) {
-          await new Promise(r => setTimeout(r, 500 * attempt));
+        if (isRead && attempt < maxAttempts) {
+          attempt++;
+          await new Promise(r => setTimeout(r, 600 * (attempt - 1)));
+          continue;
         }
+        break;
       }
     }
     return {
@@ -689,10 +1058,12 @@
     switch (action) {
       case 'loginInternal': {
         const id = String(data.identitas || '').trim().toLowerCase();
-        const pw = String(data.sandi || '');
-        if (id === 'darurat' && pw === 'darurat2026') {
-          const userObj = { uid: 'DARURAT-ADMIN', role: 'ADMIN_PANITIA', nama: 'Administrator Darurat PTUN', meta: { nip: 'EMERGENCY' } };
-          return { success: true, token: 'sim-hmac-' + Date.now(), user: userObj, bootstrap: Object.assign({ user: userObj, serverTime: now }, db) };
+        // Mode simulasi: login internal HANYA dengan flag eksplisit ?demo=1
+        // (F-K2/F-K3). Tidak ada kredensial hardcode di kode ini; sandi tidak
+        // diverifikasi di simulator karena tidak ada penyimpanan sandi demo.
+        // JANGAN pakai mode ini untuk ujian sesungguhnya.
+        if (!isExplicitDemo()) {
+          return { success: false, message: 'Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja, bukan produksi).' };
         }
         const listUsers = db.penggunaInternal || [];
         const found = listUsers.find(u =>
@@ -701,11 +1072,9 @@
           String(u.ID_User || '').toLowerCase() === id
         );
         if (!found || String(found.Status_Aktif).toUpperCase() === 'FALSE') {
-          return { success: false, message: 'Simulasi Lokal: Akun tidak ditemukan atau nonaktif. Gunakan tombol "Isi Cepat Akun Uji Coba".' };
+          return { success: false, message: 'Simulasi Lokal: Akun tidak ditemukan atau nonaktif.' };
         }
-        if (found._demoPass && found._demoPass !== pw) {
-          return { success: false, message: 'Kata sandi salah.' };
-        }
+        // Sandi tidak diverifikasi di mode demo eksplisit (?demo=1).
         const userObj = {
           uid: found.ID_User,
           role: found.Role,
@@ -717,12 +1086,13 @@
 
       case 'loginPeserta': {
         const kode = String(data.kodeLogin || '').trim().toUpperCase();
-        const pin = String(data.pin || '').trim();
         const tok = String(data.tokenUjian || '').trim().toUpperCase();
         const p = db.peserta.find(x => String(x.Kode_Login).toUpperCase() === kode);
         if (!p) return { success: false, message: 'Kode Peserta tidak ditemukan.' };
-        const expectedPin = (db.demoPins && db.demoPins[kode]) || '984210';
-        if (pin !== expectedPin) return { success: false, message: 'PIN Akses peserta tidak sesuai.' };
+        // Login peserta diblokir di Mode Simulasi (F-K2): PIN tidak disimpan
+        // di perangkat, sehingga tidak ada PIN yang bisa diterima di sini.
+        // Ujian sesungguhnya hanya lewat mode live (backend GAS).
+        return { success: false, message: 'Mode Simulasi: login peserta diblokir. Gunakan backend GAS (mode live) untuk ujian sesungguhnya.' };
         if (p.Status_Ujian === 'Dibekukan') return { success: false, message: 'Sesi ujian Anda telah dibekukan oleh Pengawas.' };
         const sesi = db.sesiUjian.find(s => s.ID_Sesi === p.ID_Sesi);
         if (!sesi || sesi.Status_Sesi !== 'Aktif') return { success: false, message: 'Sesi ujian belum aktif atau sudah ditutup.' };
@@ -939,7 +1309,6 @@
           Email: email,
           Role: data.Role || 'PENGUJI',
           Status_Aktif: String(data.Status_Aktif).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE',
-          _demoPass: data.Password ? String(data.Password) : (idx > -1 ? db.penggunaInternal[idx]._demoPass : 'ptun2026')
         };
         if (idx > -1) db.penggunaInternal[idx] = item;
         else db.penggunaInternal.push(item);
@@ -984,13 +1353,14 @@
         const dup = db.penggunaInternal.find(x => String(x.Email || '').toLowerCase() === email && x.ID_User !== uid);
         if (dup) return { success: false, message: `Email ${email} sudah digunakan akun lain.` };
         if (data.Password_Baru) {
-          if (!data.Password_Lama || (u._demoPass && u._demoPass !== data.Password_Lama)) {
-            return { success: false, message: 'Kata sandi saat ini tidak sesuai.' };
+          // Mode simulasi tidak menyimpan sandi, jadi tidak ada verifikasi
+          // sandi lama di sini. Di mode live, verifikasi dilakukan server.
+          if (String(data.Password_Lama || '').trim().length === 0) {
+            return { success: false, message: 'Masukkan Kata Sandi Saat Ini.' };
           }
           if (String(data.Password_Baru).length < 6) {
             return { success: false, message: 'Kata sandi baru minimal 6 karakter.' };
           }
-          u._demoPass = String(data.Password_Baru);
         }
         u.Nama_Lengkap = nama;
         u.NIP_Jabatan = nip;
@@ -1107,8 +1477,12 @@
   };
 
   function updateEnvBanner() {
-    const demoBox = document.getElementById('demo-quick-box');
-    if (demoBox) demoBox.classList.toggle('hidden', isLiveMode());
+    // Banner MODE SIMULASI tidak bisa ditutup (F-K2): tampil selama GAS_URL
+    // kosong/tidak valid, di semua shell (login, dashboard, ruang ujian).
+    const sim = !isLiveMode();
+    const banner = document.getElementById('sim-banner');
+    if (banner) banner.classList.toggle('hidden', !sim);
+    document.body.classList.toggle('sim-mode', sim);
     Perf.render();
   }
 
@@ -1215,7 +1589,7 @@
     const aktif = String(p.FOOTER_AKTIF || 'TRUE').toUpperCase() !== 'FALSE';
     if (ftrEl) ftrEl.classList.toggle('hidden', !aktif);
 
-    const web = p.WEBSITE_RESMI || 'ptun-jakarta.go.id';
+    const web = p.WEBSITE_RESMI || 'PTUN Palembang';
     const kont = p.KONTAK_PANITIA || '';
     const leftText = (p.FOOTER_KIRI && String(p.FOOTER_KIRI).trim())
       ? String(p.FOOTER_KIRI).trim()
@@ -1282,28 +1656,27 @@
     renderCurrentRoute();
     Perf.recordInstant('0ms • Instant Render');
 
-    // Revalidasi SWR latar belakang jika data sudah lewat TTL
-    if (isLiveMode() && Date.now() - Store.lastSyncAt > FRESH_TTL_MS) {
-      revalidateAdminBackground();
+    // Revalidasi SWR latar belakang jika data sudah lewat TTL (kecuali monitor-live yang pakai pollMonitorData)
+    if (isLiveMode() && route !== 'monitor-live' && Date.now() - Store.lastSyncAt > FRESH_TTL_MS) {
+      revalidateAdminBackground(false);
     }
   }
 
   async function revalidateAdminBackground(force = false) {
     if (!Store.session || Store.session.role === 'PESERTA') return;
-    const res = await api('adminBootstrap', {});
-    if (res && res.success && res.data) {
-      Store.lastSyncAt = Date.now();
-      const newHash = simpleHash(res.data.bankSoal) + ':' + simpleHash(res.data.peserta) + ':' + simpleHash(res.data.jawabanHasil);
-      if (force || newHash !== Store.lastDataHash) {
-        Store.lastDataHash = newHash;
-        Store.data = Object.assign(Store.data || {}, res.data);
-        Store.persistData();
-        applyBrandingSettings();
-        applyFooterSettings();
-        updateNavBadges();
+    if (force) {
+      const res = await api('adminBootstrap', { _fresh: true });
+      if (res && res.success && res.data) {
+        Data.c[Data.kunci('adminBootstrap', {})] = { d: res.data, t: Date.now(), h: simpleHash(res.data) };
+        Data.simpanSesi();
+        terapkanBootstrapAdmin(res.data, true);
         renderCurrentRoute();
       }
+      return;
     }
+    try {
+      await Data.ambil('adminBootstrap', {}, { ttl: FRESH_TTL_MS });
+    } catch (_) {}
   }
 
   function renderCurrentRoute() {
@@ -1333,15 +1706,18 @@
 
     const totalSoal = db.bankSoal.length;
     const hasil = db.jawabanHasil || [];
-    const avgScore = hasil.length
-      ? (hasil.reduce((s, h) => s + (Number(h.Nilai_Akhir) || 0), 0) / hasil.length).toFixed(1)
+    // Rata-rata hanya dari hasil yang benar-benar bernilai (S8): baris tanpa
+    // nilai (mis. submit mode simulasi) tidak boleh menarik rata-rata ke 0.
+    const hasilBernilai = hasil.filter(h => h.Nilai_Akhir !== null && h.Nilai_Akhir !== '' && !isNaN(Number(h.Nilai_Akhir)));
+    const avgScore = hasilBernilai.length
+      ? (hasilBernilai.reduce((a, h) => a + Number(h.Nilai_Akhir), 0) / hasilBernilai.length).toFixed(1)
       : '0.0';
     const lulusCount = hasil.filter(h => h.Status_Kelulusan === 'LULUS').length;
     const passPct = hasil.length ? Math.round((lulusCount / hasil.length) * 100) : 0;
     const lpbhSet = new Set((db.peserta || []).map(p => p.Asal_LPBH).filter(Boolean));
     const activeSesi = (db.sesiUjian || []).find(s => s.Status_Sesi === 'Aktif') || db.sesiUjian[0] || {};
     const gradedCount = hasil.filter(h => h.Skor_Kasus_Manual !== '' && h.Status_Kelulusan !== 'MENUNGGU_KOREKSI').length;
-    const gradedPct = hasil.length ? Math.round((gradedCount / hasil.length) * 100) : 100;
+    const gradedPct = hasil.length ? Math.round((gradedCount / hasil.length) * 100) : 0;
 
     // Hitung rata-rata skor per LPBH untuk Grafik Area/Bar
     const lpbhScores = {};
@@ -1356,9 +1732,6 @@
       const avg = Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10;
       return { name, avg };
     });
-    if (!lpbhEntries.length) {
-      lpbhEntries.push({ name: 'PBH PERADI', avg: 86 }, { name: 'LBH Keadilan', avg: 81 }, { name: 'Posbakumadin', avg: 76 });
-    }
 
     // Distribusi Kategori Soal untuk Donut Chart
     const katCounts = {};
@@ -1524,7 +1897,7 @@
               </div>
               <span class="badge badge-neutral">Passing Grade: ${esc(activeSesi.Passing_Grade || 75)}</span>
             </div>
-            ${renderSvgBarChart(lpbhEntries, Number(activeSesi.Passing_Grade) || 75)}
+            ${lpbhEntries.length ? renderSvgBarChart(lpbhEntries, Number(activeSesi.Passing_Grade) || 75) : '<div class="text-xs text-muted text-center" style="padding:28px 12px;">Belum ada hasil ujian — grafik akan muncul setelah peserta mengumpulkan jawaban.</div>'}
           </div>
 
           <div class="card flex flex-col justify-between">
@@ -1785,7 +2158,7 @@
               <div class="brand-emblem-sm"><span class="material-symbols-outlined">upload_file</span></div>
               <div>
                 <h2 class="text-sm font-bold text-navy">Modul Import Batch .CSV &amp; Validator Skema Client-Side</h2>
-                <p class="text-xs text-muted">Kolom standar: <code>ID_Soal, ID_Jenis_Soal, Kategori_Materi, Pertanyaan, Opsi_A..E, Kunci_Jawaban, Panduan_Rubrik, Bobot_Nilai</code></p>
+                <p class="text-xs text-muted">Kolom standar: <code>ID_Soal, ID_Jenis_Soal, Kategori_Materi, Pertanyaan, Opsi_A..E, Kunci_Jawaban, Panduan_Rubrik, Bobot_Nilai, Pembahasan</code></p>
               </div>
             </div>
             <span class="badge badge-success">RFC-4180 Parser Ready</span>
@@ -1941,10 +2314,10 @@
     document.getElementById('btn-dl-template-csv').addEventListener('click', downloadTemplateCsv);
     document.getElementById('btn-sample-csv').addEventListener('click', () => {
       const sample = [
-        'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai',
-        'SL-CSV-101,JNS-PG,Objek Sengketa KTUN,"Keputusan fiktif positif pasca UU Cipta Kerja dan PERMA terkait diuji melalui...",,"Gugatan Perdata PN","Permohonan/Gugatan pada PTUN","Mahkamah Konstitusi","BANI","Pengadilan Agama",B,,20',
-        'SL-CSV-102,JNS-PG,Kewenangan Absolut & Relatif,"Sengketa kepegawaian ASN diajukan ke PTUN setelah menempuh upaya administratif berupa...",,"Somasi Notaris","Banding Administratif ke BPASN","Mediasi Bipartit","Arbitrase","Gugatan Sederhana",, ,20',
-        'SL-CSV-103,JNS-KASUS,Draf Gugatan,"Susun draf posita dan petitum atas penolakan izin lingkungan pabrik tanpa kajian teknis!",Lampiran_AMDAL.pdf,,,,,,,Kriteria KTUN 30 + Tenggang Waktu 30 + Petitum 40,50'
+        'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai,Pembahasan',
+        'SL-CSV-101,JNS-PG,Objek Sengketa KTUN,"Keputusan fiktif positif pasca UU Cipta Kerja dan PERMA terkait diuji melalui...",,"Gugatan Perdata PN","Permohonan/Gugatan pada PTUN","Mahkamah Konstitusi","BANI","Pengadilan Agama",B,,20,Keputusan fiktif positif diuji melalui gugatan ke PTUN.',
+        'SL-CSV-102,JNS-PG,Kewenangan Absolut & Relatif,"Sengketa kepegawaian ASN diajukan ke PTUN setelah menempuh upaya administratif berupa...",,"Somasi Notaris","Banding Administratif ke BPASN","Mediasi Bipartit","Arbitrase","Gugatan Sederhana",, ,20,Upaya administratif (banding administratif) wajib ditempuh sebelum gugatan ke PTUN.',
+        'SL-CSV-103,JNS-KASUS,Draf Gugatan,"Susun draf posita dan petitum atas penolakan izin lingkungan pabrik tanpa kajian teknis!",Lampiran_AMDAL.pdf,,,,,,,Kriteria KTUN 30 + Tenggang Waktu 30 + Petitum 40,50,'
       ].join('\n');
       parseAndValidateSoalCsv(sample);
       toast('Sampel CSV dimuat (2 baris valid, 1 baris contoh deteksi error kunci kosong).', 'info');
@@ -2083,7 +2456,7 @@
     const aliases = {
       idsoal: 'ID_Soal', kode: 'ID_Soal', kodesoal: 'ID_Soal', no: 'ID_Soal',
       idjenissoal: 'ID_Jenis_Soal', idjenis: 'ID_Jenis_Soal', jenissoal: 'ID_Jenis_Soal', jenis: 'ID_Jenis_Soal', tipe: 'ID_Jenis_Soal', tipesoal: 'ID_Jenis_Soal',
-      kategorimateri: 'Kategori_Materi', kategori: 'Kategori_Materi', materi: 'Kategori_Materi',
+      kategorimateri: 'Kategori_Materi', kategori: 'Kategori_Materi', materi: 'Kategori_Materi', tema: 'Kategori_Materi',
       pertanyaan: 'Pertanyaan', soal: 'Pertanyaan', naskahsoal: 'Pertanyaan', tekssoal: 'Pertanyaan',
       lampirandriveurl: 'Lampiran_Drive_URL', lampiran: 'Lampiran_Drive_URL', url: 'Lampiran_Drive_URL',
       opsia: 'Opsi_A', pilihana: 'Opsi_A', a: 'Opsi_A',
@@ -2093,6 +2466,7 @@
       opsie: 'Opsi_E', pilihane: 'Opsi_E', e: 'Opsi_E',
       kuncijawaban: 'Kunci_Jawaban', kunci: 'Kunci_Jawaban', jawaban: 'Kunci_Jawaban', jawabanbenar: 'Kunci_Jawaban',
       panduanrubrik: 'Panduan_Rubrik', rubrik: 'Panduan_Rubrik',
+      pembahasan: 'Pembahasan',
       bobotnilai: 'Bobot_Nilai', bobot: 'Bobot_Nilai', poin: 'Bobot_Nilai', skor: 'Bobot_Nilai'
     };
     return aliases[norm] || String(rawHeader || '').trim();
@@ -2279,9 +2653,9 @@
     const kasusId = kasusObj.ID_Jenis;
     const kasusBobot = Number(kasusObj.Bobot_Default) || 50;
     const csv = '\uFEFF' + [
-      'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai',
-      `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",${pgBobot}`,
-      `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",${kasusBobot}`
+      'ID_Soal,ID_Jenis_Soal,Kategori_Materi,Pertanyaan,Lampiran_Drive_URL,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_Jawaban,Panduan_Rubrik,Bobot_Nilai,Pembahasan',
+      `SL-KTUN-101,${pgId},Objek Sengketa KTUN,"Keputusan Tata Usaha Negara menurut Pasal 1 angka 9 UU 51/2009 harus bersifat...",,"Abstrak dan umum","Konkret, individual, dan final","Perdata murni","Pidana khusus","Belum final",B,"",${pgBobot},"KTUN bersifat konkret, individual, dan final (Pasal 1 angka 9 UU 51/2009)."`,
+      `SL-KASUS-201,${kasusId},Draf Gugatan,"Susunlah analisis tenggang waktu 90 hari dan petitum pembatalan SK Pencabutan Izin Usaha!",Lampiran_SK.pdf,,,,,,"","Kriteria 1 Objek KTUN (30), Kriteria 2 Tenggang Waktu (30), Kriteria 3 Petitum (40)",${kasusBobot},`
     ].join('\r\n');
     triggerDownload(csv, `Template_Bank_Soal_${pgId}.csv`, 'text/csv;charset=utf-8;');
   }
@@ -2304,6 +2678,7 @@
       Kunci_Jawaban: 'B',
       Panduan_Rubrik: '',
       Bobot_Nilai: Number(defaultJenisObj.Bobot_Default) || 20,
+      Pembahasan: '',
       Status_Aktif: 'TRUE'
     };
 
@@ -2374,6 +2749,11 @@
           <div id="mdl-rubrik-fields" class="form-group hidden">
             <label class="form-label">Panduan Rubrik Penilaian Penguji</label>
             <textarea name="Panduan_Rubrik" rows="3" class="form-control" placeholder="Rincian kriteria penilaian bagi Majelis Penguji...">${esc(q.Panduan_Rubrik)}</textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Pembahasan Soal (untuk peserta setelah ujian, tidak tampil saat mengerjakan)</label>
+            <textarea name="Pembahasan" rows="3" class="form-control" placeholder="Penjelasan jawaban benar...">${esc(q.Pembahasan || '')}</textarea>
           </div>
 
           <div class="flex justify-end gap-2 mt-3">
@@ -2932,7 +3312,7 @@
     if (pengaturanSubTab === 'footer') {
       const p = (Store.data && Store.data.pengaturan) || {};
       const ftrAktif = String(p.FOOTER_AKTIF || 'TRUE').toUpperCase() !== 'FALSE';
-      const curWeb = p.WEBSITE_RESMI || 'ptun-jakarta.go.id';
+      const curWeb = p.WEBSITE_RESMI || 'PTUN Palembang';
       const curKontak = p.KONTAK_PANITIA || '';
       const curKiri = p.FOOTER_KIRI || '';
       const curKanan = p.FOOTER_KANAN !== undefined && p.FOOTER_KANAN !== ''
@@ -4187,7 +4567,6 @@
         let pinBaru = String(Math.floor(100000 + Math.random() * 900000));
         const res = await api('resetPinPesertaApi', { ID_Peserta: id });
         if (res && res.pinSekaliTampil) pinBaru = res.pinSekaliTampil;
-        if (Store.data.demoPins) Store.data.demoPins[p.Kode_Login] = pinBaru;
         Store.persistData();
         showCredentialModal(p, pinBaru);
       });
@@ -4276,7 +4655,6 @@
       const res = await api('simpanPeserta', Object.assign({ pinBaru: pinGenerated }, newPst));
       if (res && res.pinSekaliTampil) pinGenerated = res.pinSekaliTampil;
       if (res && res.item) Object.assign(newPst, res.item);
-      if (Store.data.demoPins) Store.data.demoPins[newPst.Kode_Login] = pinGenerated;
       Store.data.peserta.unshift(newPst);
       Store.persistData();
       closeModal();
@@ -5316,6 +5694,42 @@
     }
   }
 
+  // Timer dihitung ulang tiap tick dari jam server (S4), bukan decrement
+  // semata — tab tersembunyi yang di-throttle browser tidak lagi menambah
+  // waktu. Bila Waktu_Mulai belum tercatat, pakai decrement sebagai fallback.
+  function startCbtTimer() {
+    const st = Store.cbtState;
+    if (st.timerId) clearInterval(st.timerId);
+    if (st.sudahSubmit) return;
+    st.timerId = setInterval(() => {
+      st.remainingSec = (st.peserta && st.peserta.Waktu_Mulai)
+        ? computeCbtRemainingSec(st)
+        : Math.max(0, st.remainingSec - 1);
+      const cfg = st.pengaturan || {};
+      const warnSec = Math.max(60, (Number(cfg.PERINGATAN_WAKTU_MENIT) || 10) * 60);
+      const autoSub = String(cfg.AUTO_SUBMIT_HABIS || 'TRUE').toUpperCase() !== 'FALSE';
+      const tEl = document.getElementById('cbt-live-timer');
+      const pillEl = document.getElementById('cbt-timer-pill');
+      if (tEl) tEl.textContent = formatSeconds(Math.max(0, st.remainingSec));
+      if (pillEl) pillEl.classList.toggle('urgent', st.remainingSec <= warnSec);
+      if (!st.warnedCritical && st.remainingSec > 0 && st.remainingSec <= warnSec) {
+        st.warnedCritical = true;
+        toast(`Perhatian: Sisa waktu pengerjaan kurang dari ${Math.ceil(warnSec / 60)} menit lagi!`, 'warning');
+      }
+      if (st.remainingSec <= 0) {
+        clearInterval(st.timerId);
+        if (autoSub) {
+          toast('Waktu pengerjaan telah habis! Sistem mengumpulkan jawaban Anda secara otomatis.', 'warning');
+          submitCbtExam(true);
+        } else {
+          st.timeExpiredLocked = true;
+          toast('Waktu pengerjaan telah habis! Jawaban dikunci, silakan klik "Selesai & Kumpulkan".', 'warning');
+          renderCbtShell();
+        }
+      }
+    }, 1000);
+  }
+
   function initCbtRoom(boot) {
     const st = Store.cbtState;
     st.peserta = boot.peserta;
@@ -5350,34 +5764,7 @@
     showShell('cbt');
     renderCbtShell();
 
-    if (st.timerId) clearInterval(st.timerId);
-    if (!st.sudahSubmit) {
-      st.timerId = setInterval(() => {
-        st.remainingSec = Math.max(0, st.remainingSec - 1);
-        const cfg = st.pengaturan || {};
-        const warnSec = Math.max(60, (Number(cfg.PERINGATAN_WAKTU_MENIT) || 10) * 60);
-        const autoSub = String(cfg.AUTO_SUBMIT_HABIS || 'TRUE').toUpperCase() !== 'FALSE';
-        const tEl = document.getElementById('cbt-live-timer');
-        const pillEl = document.getElementById('cbt-timer-pill');
-        if (tEl) tEl.textContent = formatSeconds(Math.max(0, st.remainingSec));
-        if (pillEl) pillEl.classList.toggle('urgent', st.remainingSec <= warnSec);
-        if (!st.warnedCritical && st.remainingSec > 0 && st.remainingSec <= warnSec) {
-          st.warnedCritical = true;
-          toast(`Perhatian: Sisa waktu pengerjaan kurang dari ${Math.ceil(warnSec / 60)} menit lagi!`, 'warning');
-        }
-        if (st.remainingSec <= 0) {
-          clearInterval(st.timerId);
-          if (autoSub) {
-            toast('Waktu pengerjaan telah habis! Sistem mengumpulkan jawaban Anda secara otomatis.', 'warning');
-            submitCbtExam(true);
-          } else {
-            st.timeExpiredLocked = true;
-            toast('Waktu pengerjaan telah habis! Jawaban dikunci, silakan klik "Selesai & Kumpulkan".', 'warning');
-            renderCbtShell();
-          }
-        }
-      }, 1000);
-    }
+    startCbtTimer();
   }
 
   function formatSeconds(sec) {
@@ -5421,11 +5808,12 @@
 
     if (st.sudahSubmit) {
       const hr = st.hasilRingkas || {};
-      const skorPg = hr.Skor_PG_Otomatis !== undefined ? Number(hr.Skor_PG_Otomatis) : null;
-      const nilaiAkhir = hr.Nilai_Akhir !== undefined ? Number(hr.Nilai_Akhir) : skorPg;
+      const tanpaNilai = !!hr.simulasiTanpaNilai;
+      const skorPg = (!tanpaNilai && hr.Skor_PG_Otomatis !== undefined && hr.Skor_PG_Otomatis !== null) ? Number(hr.Skor_PG_Otomatis) : null;
+      const nilaiAkhir = tanpaNilai ? null : (hr.Nilai_Akhir !== undefined && hr.Nilai_Akhir !== null ? Number(hr.Nilai_Akhir) : skorPg);
       const pgGrade = Number(hr.Passing_Grade || (st.sesi && st.sesi.Passing_Grade) || 75);
       const statusKel = hr.Status_Kelulusan || '';
-      const adaKasus = !!hr.Ada_Soal_Kasus || statusKel === 'MENUNGGU_KOREKSI';
+      const adaKasus = !tanpaNilai && (!!hr.Ada_Soal_Kasus || statusKel === 'MENUNGGU_KOREKSI');
 
       let statusBadgeHtml = '';
       if (statusKel === 'LULUS') {
@@ -5452,6 +5840,13 @@
         </div>
       ` : '';
 
+      const scoreBoxHtmlFinal = tanpaNilai ? `
+        <div style="padding:20px; border-radius:14px; background:#FEF3C7; color:#92400E; text-align:center;" class="flex flex-col items-center gap-2">
+          <div class="text-sm font-bold">MODE SIMULASI — NILAI TIDAK DIHITUNG</div>
+          <div class="text-xs" style="line-height:1.6;">Jawaban Anda sudah terkumpul sebagai latihan. Kunci jawaban tidak disimpan di perangkat, jadi skor tidak dapat dihitung di mode ini. Gunakan mode live (backend GAS) untuk penilaian resmi.</div>
+        </div>
+      ` : scoreBoxHtml;
+
       root.innerHTML = `
         <header class="cbt-header">
           <div class="flex items-center gap-2 font-heading font-bold">CAT-Posbakum PTUN — Bukti Pengumpulan Ujian</div>
@@ -5462,7 +5857,7 @@
             <span class="material-symbols-outlined" style="font-size:54px; color:var(--success-solid);">verified</span>
             <h1 class="text-xl font-bold text-navy">Jawaban Ujian Berhasil Dikumpulkan</h1>
             <p class="text-sm text-muted">Seluruh jawaban Pilihan Ganda Anda telah tersimpan dan dinilai otomatis oleh sistem Panitia Seleksi Posbakum PTUN Palembang.</p>
-            ${scoreBoxHtml}
+            ${scoreBoxHtmlFinal}
             <div style="padding:14px; border-radius:12px; background:var(--surface-low); text-align:left;" class="flex flex-col gap-2 text-xs">
               <div class="flex justify-between"><span>Nama Peserta:</span><b>${esc(st.peserta.Nama_Lengkap)}</b></div>
               <div class="flex justify-between"><span>Kode Peserta / LPBH:</span><b>${esc(st.peserta.Kode_Login)} • ${esc(st.peserta.Asal_LPBH)}</b></div>
@@ -5532,7 +5927,14 @@
 
       ${st.timeExpiredLocked ? `
         <div style="background:var(--danger-bg); color:var(--danger-text); padding:10px 22px; font-size:13px; font-weight:700; border-bottom:1px solid #FCA5A5;">
-          ⏰ WAKTU PENGERJAAN HABIS: Pilihan jawaban dikunci. Silakan klik tombol "Selesai &amp; Kumpulkan" di kanan atas sekarang.
+          ⏰ WAKTU PENGERJAAN HABIS: Pilihan jawaban dan esai dikunci. Silakan klik tombol "Selesai &amp; Kumpulkan" di kanan atas sekarang.
+        </div>
+      ` : ''}
+
+      ${st._submitFailed && !st.sudahSubmit ? `
+        <div style="background:var(--danger-bg); color:var(--danger-text); padding:10px 22px; font-size:13px; font-weight:700; border-bottom:1px solid #FCA5A5;" class="flex items-center justify-between flex-wrap gap-2">
+          <span>⚠ Pengiriman jawaban gagal. Jawaban Anda tersimpan di perangkat.</span>
+          <button type="button" id="btn-cbt-retry-submit" class="btn btn-sm btn-gold">Coba kirim lagi</button>
         </div>
       ` : ''}
 
@@ -5578,9 +5980,9 @@
             <div class="flex flex-col gap-2 mt-1">
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <label class="form-label">Lembar Penyusunan Analisis Hukum / Draf Surat Gugatan TUN:</label>
-                <button type="button" id="btn-insert-kerangka" class="btn btn-sm btn-secondary">+ Sisipkan Kerangka Surat Gugatan PTUN</button>
+                <button type="button" id="btn-insert-kerangka" class="btn btn-sm btn-secondary" ${st.timeExpiredLocked ? 'disabled' : ''}>+ Sisipkan Kerangka Surat Gugatan PTUN</button>
               </div>
-              <textarea id="cbt-essay-inp" rows="13" class="form-control" style="font-size:14px; line-height:1.7; background:#fff;" placeholder="Ketik jawaban analisis studi kasus atau draf gugatan Anda di sini...">${esc(st.jawabanKasus[q.ID_Soal] || '')}</textarea>
+              <textarea id="cbt-essay-inp" rows="13" class="form-control" style="font-size:14px; line-height:1.7; background:#fff;" placeholder="Ketik jawaban analisis studi kasus atau draf gugatan Anda di sini..." ${st.timeExpiredLocked ? 'disabled' : ''}>${esc(st.jawabanKasus[q.ID_Soal] || '')}</textarea>
               <div class="text-xs text-muted text-right" id="cbt-word-cnt">0 kata • Tersimpan otomatis</div>
             </div>
           `}
@@ -5588,7 +5990,7 @@
           <div class="flex items-center justify-between flex-wrap gap-3 pt-4 mt-2" style="border-top:1px solid var(--border-subtle);">
             <button type="button" id="btn-q-prev" class="btn btn-secondary" ${st.activeIdx === 0 ? 'disabled' : ''}>&larr; Soal Sebelumnya</button>
             <div class="flex gap-2">
-              <button type="button" id="btn-q-flag" class="btn ${st.ragu[q.ID_Soal] ? 'btn-gold' : 'btn-soft'}">
+              <button type="button" id="btn-q-flag" class="btn ${st.ragu[q.ID_Soal] ? 'btn-gold' : 'btn-soft'}" ${st.timeExpiredLocked ? 'disabled' : ''}>
                 <span class="material-symbols-outlined" style="font-size:17px;">flag</span>
                 ${st.ragu[q.ID_Soal] ? 'Ditandai Ragu-Ragu' : 'Tandai Ragu-Ragu'}
               </button>
@@ -5664,11 +6066,13 @@
       };
       updateWords();
       essayInp.addEventListener('input', () => {
+        if (st.timeExpiredLocked) return;
         st.jawabanKasus[q.ID_Soal] = essayInp.value;
         updateWords();
         saveCbtDraftOptimistic();
       });
       document.getElementById('btn-insert-kerangka').addEventListener('click', () => {
+        if (st.timeExpiredLocked) { toast('Waktu pengerjaan telah habis. Silakan klik "Selesai & Kumpulkan".', 'warning'); return; }
         if (essayInp.value.trim() && !confirm('Tambahkan kerangka Surat Gugatan di akhir teks Anda saat ini?')) return;
         const tpl = [
           'SURAT GUGATAN TATA USAHA NEGARA',
@@ -5709,19 +6113,24 @@
     if (nextB) nextB.addEventListener('click', () => { if (st.activeIdx < st.soal.length - 1) { st.activeIdx++; renderCbtShell(); } });
 
     document.getElementById('btn-q-flag').addEventListener('click', () => {
+      if (st.timeExpiredLocked) { toast('Waktu pengerjaan telah habis. Silakan klik "Selesai & Kumpulkan".', 'warning'); return; }
       st.ragu[q.ID_Soal] = !st.ragu[q.ID_Soal];
       saveCbtDraftOptimistic();
       renderCbtShell();
     });
 
     document.getElementById('btn-cbt-submit').addEventListener('click', () => submitCbtExam(false));
+    const retryB = document.getElementById('btn-cbt-retry-submit');
+    if (retryB) retryB.addEventListener('click', () => submitCbtExam(!!st._lastSubmitAuto));
     const finInline = document.getElementById('btn-q-finish-inline');
     if (finInline) finInline.addEventListener('click', () => submitCbtExam(false));
   }
 
   async function submitCbtExam(autoForced) {
     const st = Store.cbtState;
-    if (!autoForced) {
+    st._lastSubmitAuto = !!autoForced;
+    const isRetry = !!st._submitFailed;
+    if (!autoForced && !isRetry) {
       // Cek batas minimal waktu pengerjaan sebelum boleh submit (jika diatur Panitia)
       const cfg = st.pengaturan || (Store.data && Store.data.pengaturan) || {};
       const minSubmitMnt = Math.max(0, Number(cfg.MIN_WAKTU_SUBMIT_MENIT) || 0);
@@ -5746,39 +6155,23 @@
       if (!ok) return;
     }
 
-    if (st.timerId) clearInterval(st.timerId);
+    // Timer TIDAK dimatikan di sini (S1): tetap berjalan sampai pengiriman
+    // berhasil, supaya submit yang gagal tidak memberi waktu tak terbatas.
+    if (st._submitting || st.sudahSubmit) return;
+    st._submitting = true;
+    st._submitReqId = st._submitReqId || genReqId();
+    const btnSubmit = document.getElementById('btn-cbt-submit');
+    const btnFinish = document.getElementById('btn-q-finish-inline');
+    if (btnSubmit) btnSubmit.disabled = true;
+    if (btnFinish) btnFinish.disabled = true;
 
-    // Jika mode simulasi lokal, hitung auto-grading PG langsung agar muncul di dashboard Admin & layar hasil
+    // Mode simulasi: kunci jawaban tidak lagi disimpan di perangkat (F-K1),
+    // jadi skor PG TIDAK dihitung di sini. Jawaban tetap dicatat sebagai
+    // terkumpul tanpa nilai; penilaian resmi hanya terjadi di mode live.
     let localReceipt = null;
     if (!isLiveMode()) {
       const db = Store.data;
-      let totalB = 0;
-      let benarB = 0;
-      let totalPg = 0;
-      let benarPg = 0;
-      let hasKasus = false;
       const sesiPg = Number((st.sesi && st.sesi.Passing_Grade) || 75);
-      db.bankSoal.filter(q => {
-        if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return false;
-        const jns = db.masterJenis.find(j => j.ID_Jenis === q.ID_Jenis_Soal) || {};
-        if (jns.Tipe_Penilaian === 'RUBRIK_MANUAL') return false;
-        if (jns.ID_Sesi && String(jns.ID_Sesi).trim() !== '') {
-          return String(jns.ID_Sesi).trim() === String(st.sesi.ID_Sesi).trim();
-        }
-        return true;
-      }).forEach(q => {
-        const jns = db.masterJenis.find(j => j.ID_Jenis === q.ID_Jenis_Soal) || {};
-        const b = Number(jns.Bobot_Default) || Number(q.Bobot_Nilai) || 20;
-        totalPg++;
-        totalB += b;
-        if (String(st.jawabanPg[q.ID_Soal] || '').toUpperCase() === String(q.Kunci_Jawaban || '').toUpperCase()) {
-          benarB += b;
-          benarPg++;
-        }
-      });
-      const skorPg = totalB > 0 ? Math.round((benarB / totalB) * 1000) / 10 : 0;
-      const nilaiAkhir = skorPg;
-      const statusKel = skorPg >= sesiPg ? 'LULUS' : 'TIDAK_LULUS';
       const now = new Date().toISOString();
       const pstRef = db.peserta.find(p => p.ID_Peserta === st.peserta.ID_Peserta);
       if (pstRef) { pstRef.Status_Ujian = 'Selesai'; pstRef.Waktu_Selesai = now; pstRef.Jumlah_Pindah_Tab = st.tabCount; }
@@ -5792,12 +6185,12 @@
         Snapshot_Urutan_Soal_JSON: JSON.stringify(st.soal.map(s => s.ID_Soal)),
         Jawaban_PG_JSON: JSON.stringify(st.jawabanPg),
         Jawaban_Kasus_JSON: JSON.stringify(st.jawabanKasus),
-        Skor_PG_Otomatis: skorPg,
+        Skor_PG_Otomatis: null,
         Skor_Kasus_Manual: '',
         Detail_Rubrik_JSON: '{}',
-        Nilai_Akhir: nilaiAkhir,
-        Status_Kelulusan: statusKel,
-        Catatan_Penguji: '',
+        Nilai_Akhir: null,
+        Status_Kelulusan: 'MENUNGGU_KOREKSI',
+        Catatan_Penguji: 'Mode simulasi: nilai tidak dihitung (kunci jawaban tidak disimpan di perangkat).',
         Korektor_ID: '',
         Waktu_Submit: now
       });
@@ -5805,24 +6198,31 @@
       localReceipt = {
         ID_Hasil: idHasil,
         Waktu_Submit: now,
-        Skor_PG_Otomatis: skorPg,
-        Nilai_Akhir: nilaiAkhir,
-        Status_Kelulusan: statusKel,
+        Skor_PG_Otomatis: null,
+        Nilai_Akhir: null,
+        Status_Kelulusan: 'MENUNGGU_KOREKSI',
         Passing_Grade: sesiPg,
-        Benar_PG: benarPg,
-        Total_PG: totalPg,
-        Ada_Soal_Kasus: hasKasus
+        Benar_PG: null,
+        Total_PG: st.soal.filter(x => x.Tipe_Penilaian !== 'RUBRIK_MANUAL').length,
+        Ada_Soal_Kasus: false,
+        simulasiTanpaNilai: true
       };
     }
 
+    // reqId yang sama dipakai untuk percobaan ulang submit yang sama (S2),
+    // supaya idempotensi backend dapat menangkapnya.
     const res = await api('kumpulkanUjian', {
       urutanSoal: st.soal.map(s => s.ID_Soal),
       jawabanPg: st.jawabanPg,
       jawabanKasus: st.jawabanKasus,
       tabCount: st.tabCount || 0
-    });
+    }, { reqId: st._submitReqId });
 
     if (res && res.success) {
+      if (st.timerId) clearInterval(st.timerId);
+      st._submitting = false;
+      st._submitFailed = false;
+      st._submitReqId = null;
       st.sudahSubmit = true;
       st.hasilRingkas = res.receipt || localReceipt || null;
       st.waktuSubmit = (st.hasilRingkas && st.hasilRingkas.Waktu_Submit) || new Date().toISOString();
@@ -5830,7 +6230,18 @@
       renderCbtShell();
       toast('Jawaban ujian berhasil dikumpulkan!', 'success');
     } else {
-      toast((res && res.message) || 'Gagal mengirim jawaban. Jangan tutup halaman, silakan klik coba lagi.', 'error');
+      st._submitting = false;
+      st._submitFailed = true;
+      // Hidupkan lagi timer dari jam server (S1); bila waktu sudah habis,
+      // kunci jawaban seperti biasa dan biarkan pengguna menekan Kumpulkan.
+      st.remainingSec = computeCbtRemainingSec(st);
+      if (st.remainingSec <= 0) {
+        st.timeExpiredLocked = true;
+      } else {
+        startCbtTimer();
+      }
+      renderCbtShell();
+      toast('Gagal mengirim jawaban. Jawaban tersimpan di perangkat — klik "Coba kirim lagi".', 'error');
     }
   }
 
@@ -6090,35 +6501,18 @@
       if (ic) ic.textContent = inp.type === 'password' ? 'visibility' : 'visibility_off';
     });
 
-    // Tombol Isi Cepat Akun Demo (Mode Simulasi Lokal)
-    document.querySelectorAll('[data-demo-fill]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const type = btn.getAttribute('data-demo-fill');
-        if (type === 'peserta') {
-          switchAuthTab('peserta');
-          const activeSesi = Store.data.sesiUjian.find(s => s.Status_Sesi === 'Aktif') || Store.data.sesiUjian[0];
-          document.getElementById('inp-kode-peserta').value = 'PSBK-2026-089';
-          document.getElementById('inp-pin-peserta').value = (Store.data.demoPins && Store.data.demoPins['PSBK-2026-089']) || '984210';
-          document.getElementById('inp-token-ujian').value = activeSesi ? activeSesi.Token_Ujian : 'PTUN-7821-KT';
-        } else {
-          switchAuthTab('internal');
-          const map = {
-            admin: ['panitia@ptun.go.id', 'panitia2026'],
-            penguji: ['penguji@ptun.go.id', 'penguji2026'],
-            ppk: ['ppk@ptun.go.id', 'ppk2026']
-          }[type];
-          document.getElementById('inp-identitas-internal').value = map[0];
-          document.getElementById('inp-sandi-internal').value = map[1];
-        }
-      });
-    });
-
     // Submit Login Peserta
     fPeserta.addEventListener('submit', async e => {
       e.preventDefault();
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-peserta');
       btn.disabled = true;
+      if (!isLiveMode()) {
+        btn.disabled = false;
+        document.getElementById('login-error-text').textContent = 'Login peserta diblokir dalam Mode Simulasi. Hubungkan backend GAS (mode live) untuk ujian sesungguhnya.';
+        errBox.classList.remove('hidden');
+        return;
+      }
       const res = await api('loginPeserta', {
         kodeLogin: document.getElementById('inp-kode-peserta').value,
         pin: document.getElementById('inp-pin-peserta').value,
@@ -6130,6 +6524,7 @@
         errBox.classList.remove('hidden');
         return;
       }
+      Data.hapusSemua();
       Store.saveSession(res.user, res.token);
       initCbtRoom(res.bootstrap);
     });
@@ -6140,6 +6535,12 @@
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-internal');
       btn.disabled = true;
+      if (!isLiveMode() && !isExplicitDemo()) {
+        btn.disabled = false;
+        document.getElementById('login-error-text').textContent = 'Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja).';
+        errBox.classList.remove('hidden');
+        return;
+      }
       const res = await api('loginInternal', {
         identitas: document.getElementById('inp-identitas-internal').value,
         sandi: document.getElementById('inp-sandi-internal').value
@@ -6150,20 +6551,37 @@
         errBox.classList.remove('hidden');
         return;
       }
+      Data.hapusSemua();
       Store.saveSession(res.user, res.token);
       if (res.bootstrap) {
-        Store.data = Object.assign(Store.data || {}, res.bootstrap);
-        Store.lastSyncAt = Date.now();
-        Store.persistData();
+        Data.c[Data.kunci('adminBootstrap', {})] = { d: res.bootstrap, t: Date.now(), h: simpleHash(res.bootstrap) };
+        Data.simpanSesi();
+        terapkanBootstrapAdmin(res.bootstrap, true);
       }
       showShell('app');
       applyRbacSidebar();
       navigate('dashboard');
     });
 
-    // Klik Navigasi Sidebar (0ms Instant)
+    // Klik Navigasi Sidebar (0ms Instant) + Prefetch niat (Turbo2 §4.4)
     document.querySelectorAll('#sidebar-nav .nav-link').forEach(btn => {
       btn.addEventListener('click', () => navigate(btn.getAttribute('data-route')));
+    });
+    const intentPrefetchAt = {};
+    ['mouseover', 'touchstart', 'focusin'].forEach(evName => {
+      const navEl = document.getElementById('sidebar-nav');
+      if (!navEl) return;
+      navEl.addEventListener(evName, e => {
+        const btn = e.target && e.target.closest ? e.target.closest('.nav-link[data-route]') : null;
+        if (!btn || !isLiveMode() || !Store.session || Store.session.role === 'PESERTA') return;
+        const route = btn.getAttribute('data-route');
+        if (!route || route === 'monitor-live') return;
+        const now = Date.now();
+        if (now - (intentPrefetchAt[route] || 0) < 30000) return;
+        if (now - Store.lastSyncAt <= FRESH_TTL_MS) return;
+        intentPrefetchAt[route] = now;
+        revalidateAdminBackground(false);
+      }, { passive: true });
     });
 
     // Mobile Menu Drawer
@@ -6311,7 +6729,11 @@
     applyBrandingSettings();
 
     if (Store.session && Store.token) {
-      if (Store.session.role === 'PESERTA') {
+      // Sesi dari mode simulasi tidak berlaku tanpa flag demo eksplisit.
+      if (!isLiveMode() && !isExplicitDemo()) {
+        Store.clearSession();
+        showShell('login');
+      } else if (Store.session.role === 'PESERTA') {
         const res = await api('pesertaBootstrap', {});
         if (res && res.success && res.data) {
           initCbtRoom(res.data);
@@ -6320,18 +6742,21 @@
         Store.clearSession();
         showShell('login');
       } else {
+        // Turbo2 §4.3: F5 tanpa menunggu — gambar shell & menu langsung dari sessionStorage per-uid,
+        // lalu segarkan diam-diam di latar belakang.
         showShell('app');
         applyRbacSidebar();
         const hashRoute = window.location.hash.replace(/^#\//, '');
         navigate(ROUTE_TITLES[hashRoute] ? hashRoute : 'dashboard');
-        if (isLiveMode()) revalidateAdminBackground();
+        if (isLiveMode()) revalidateAdminBackground(false);
       }
     } else {
       showShell('login');
       if (isLiveMode()) {
-        const cfg = await api('publicConfig', {});
-        if (cfg && cfg.success && cfg.data) {
-          Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfg.data);
+        hangatkanGas('admin'); // Turbo2 §4.7: panaskan L1 GAS selagi user mengetik kredensial
+        const cfgData = await Data.ambil('publicConfig', {}, { ttl: 300000 });
+        if (cfgData) {
+          Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfgData);
           Store.persistData();
           applyBrandingSettings();
         }

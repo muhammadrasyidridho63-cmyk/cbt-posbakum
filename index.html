@@ -17,6 +17,9 @@
 </head>
 <body>
 
+  <!-- Banner Mode Simulasi (tidak bisa ditutup): muncul bila GAS_URL kosong/tidak valid -->
+  <div id="sim-banner" class="sim-banner hidden" role="alert">⚠ MODE SIMULASI — BUKAN PRODUKSI &nbsp;•&nbsp; Data hanya tersimpan di browser ini dan tidak terkirim ke server. Jangan gunakan untuk ujian sesungguhnya.</div>
+
   <!-- ========================================================================
        1. LOGIN & EXAM TOKEN GATEWAY SHELL (Modern Minimalist Dark-Light Split)
        ======================================================================== -->
@@ -129,16 +132,6 @@
             </button>
           </form>
 
-          <!-- Kotak Pintasan Akun Demo (Hanya muncul saat Mode Simulasi Lokal) -->
-          <div id="demo-quick-box" class="hidden mt-4" style="padding:10px 12px; border-radius:10px; background:var(--surface-low); border:1px dashed #CBD5E1;">
-            <div class="text-xs font-bold text-navy mb-2">Isi Cepat Akun Uji Coba (Lokal):</div>
-            <div class="flex flex-wrap gap-1">
-              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="admin">Admin</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="penguji">Penguji</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-demo-fill="ppk">PPK</button>
-              <button type="button" class="btn btn-sm btn-primary" data-demo-fill="peserta">Peserta</button>
-            </div>
-          </div>
         </div>
 
         <!-- Baris Bawah -->
@@ -290,7 +283,7 @@
       </main>
 
       <footer id="official-footer" class="official-footer">
-        <span id="ftr-left">ptun-jakarta.go.id • Kontak Sekretariat Panitia Seleksi Posbakum</span>
+        <span id="ftr-left">PTUN Palembang • Kontak Sekretariat Panitia Seleksi Posbakum</span>
         <span id="ftr-right">&copy; 2026 Pengadilan Tata Usaha Negara — Sistem CAT-Posbakum (PERMA No. 1 Tahun 2014)</span>
       </footer>
     </div>
@@ -308,7 +301,7 @@
   <div id="toast-root" class="toast-stack" aria-live="polite"></div>
   <div id="print-berita-acara"></div>
 
-  <script src="./js/config.js"></script>
-  <script src="./js/app.js"></script>
+  <script src="./js/config.js?v=2.7.0" defer></script>
+  <script src="./js/app.js?v=2.7.0" defer></script>
 </body>
 </html>

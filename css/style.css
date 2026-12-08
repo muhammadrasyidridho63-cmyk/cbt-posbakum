@@ -1549,3 +1549,18 @@ input[type="range"].judicial-slider {
     print-color-adjust: exact;
   }
 }
+
+/* Banner Mode Simulasi (F-K2): merah, menempel di atas, tanpa tombol tutup. */
+.sim-banner {
+  position: sticky;
+  top: 0;
+  z-index: 9999;
+  background: #991B1B;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  padding: 10px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
