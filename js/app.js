@@ -1,11 +1,11 @@
 /**
  * ============================================================================
- * CAT-POSBAKUM PTUN — Frontend SPA Engine (GAS Scale Turbo 2)
+ * CAT-POSBAKUM PTUN — Frontend SPA Engine (Instant UX PRO + Scale Turbo)
  * ============================================================================
- * - 0ms Menu & Data Transitions (Living SPA Views + SWR sessionStorage per-uid)
+ * - 0ms Menu & Data Transitions (Living SPA Views + In-Memory & LocalStorage SWR)
  * - CORS-Safe Pure REST Fetch ('Content-Type': 'text/plain;charset=utf-8')
- * - Safe Retry (Hanya BACA & SERVER_BUSY), Sliding Token, Idempotent reqId
- * - _sesudah 1-Trip Write+Sync, Intent Prefetch, Adaptive Visibility Polling
+ * - Deduplikasi Request In-Flight (_inflight + _writeEpoch) & Idempotent reqId
+ * - Adaptive Visibility-Aware Polling (aktif hanya saat tab terlihat)
  * - Client-Side RFC-4180 CSV Parser & Validator + UTF-8 BOM CSV Exporter
  * - Deterministic SVG QR Matrix & Official A4 Berita Acara Print/PDF Engine
  * ============================================================================
@@ -15,7 +15,7 @@
 
   const STORAGE_NS = 'cat_ptun_v3_';
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam, sama dengan SESI_JAM backend
-  const FRESH_TTL_MS = 30000; // SWR 30 detik (gas-scale-turbo2)
+  const FRESH_TTL_MS = 60000;
 
   // ==========================================================================
   // 1. KONFIGURASI URL API & DETEKSI MODE (LIVE GAS vs SIMULASI LOKAL)
@@ -544,16 +544,8 @@
   }
 
   // ==========================================================================
-  // 5. STORE STATE REAKTIF & SESSIONSTORAGE PER-PENGGUNA (TURBO 2 §4.2)
+  // 5. STORE STATE REAKTIF & SWR LOCALSTORAGE
   // ==========================================================================
-  function getBootStorageKey(uid) {
-    return STORAGE_NS + 'boot_' + String(uid || 'anon');
-  }
-
-  function getSwrStorageKey(uid) {
-    return STORAGE_NS + 'swr_' + String(uid || 'anon');
-  }
-
   const Store = {
     session: null,
     token: '',
@@ -583,11 +575,11 @@
 
     init() {
       purgeLegacySecretKeys();
-      // Hapus sisa sesi & data operasional lama di localStorage (Turbo2 §4.2 + F-K4)
+      // Sesi lama di localStorage tidak lagi dipercaya (F-K4) — hapus agar
+      // pengguna login ulang dan mendapat sesi sessionStorage + expiresAt.
       localStorage.removeItem(STORAGE_NS + 'session');
       localStorage.removeItem(STORAGE_NS + 'token');
       localStorage.removeItem(STORAGE_NS + 'expiresAt');
-      localStorage.removeItem(STORAGE_NS + 'data');
       let savedSession = null;
       let savedToken = null;
       let savedExpiresAt = null;
@@ -596,10 +588,18 @@
         savedToken = sessionStorage.getItem(STORAGE_NS + 'token');
         savedExpiresAt = sessionStorage.getItem(STORAGE_NS + 'expiresAt');
       } catch (_) {}
-
+      const savedData = localStorage.getItem(STORAGE_NS + 'data');
+      if (savedData) {
+        try { this.data = stripSecretsFromData(JSON.parse(savedData)); } catch (_) { this.data = null; }
+      }
+      if (!this.data) {
+        this.data = buildDefaultSeedData();
+        this.persistData();
+      }
       if (savedSession && savedToken) {
         const expMs = Number(savedExpiresAt) || 0;
         if (!expMs || Date.now() > expMs) {
+          // Sesi kedaluwarsa (atau tanpa expiresAt = sesi lama): paksa login ulang.
           this.clearSession();
         } else {
           try {
@@ -611,42 +611,12 @@
           }
         }
       }
-
-      const uid = this.session && this.session.uid;
-      if (uid) {
-        try {
-          const bootRaw = sessionStorage.getItem(getBootStorageKey(uid));
-          if (bootRaw) {
-            this.data = stripSecretsFromData(JSON.parse(bootRaw));
-            this.lastDataHash = computeAdminDataHash(this.data);
-          }
-        } catch (_) { this.data = null; }
-        Data.pulihkanSesi(uid);
-      } else {
-        try {
-          const pubRaw = sessionStorage.getItem(STORAGE_NS + 'pub_cfg');
-          if (pubRaw) {
-            const seed = buildDefaultSeedData();
-            seed.pengaturan = Object.assign(seed.pengaturan || {}, JSON.parse(pubRaw));
-            this.data = seed;
-          }
-        } catch (_) {}
-      }
-
-      if (!this.data) {
-        this.data = buildDefaultSeedData();
-        this.persistData();
-      }
     },
 
     persistData() {
       try {
-        const clean = stripSecretsFromData(this.data);
-        if (this.session && this.session.uid) {
-          sessionStorage.setItem(getBootStorageKey(this.session.uid), JSON.stringify(clean));
-        } else if (clean && clean.pengaturan) {
-          sessionStorage.setItem(STORAGE_NS + 'pub_cfg', JSON.stringify(clean.pengaturan));
-        }
+        // Jangan pernah menulis kunci jawaban / kredensial ke localStorage.
+        localStorage.setItem(STORAGE_NS + 'data', JSON.stringify(stripSecretsFromData(this.data)));
       } catch (_) {}
     },
 
@@ -662,294 +632,42 @@
       localStorage.removeItem(STORAGE_NS + 'session');
       localStorage.removeItem(STORAGE_NS + 'token');
       localStorage.removeItem(STORAGE_NS + 'expiresAt');
-      localStorage.removeItem(STORAGE_NS + 'data');
     },
 
     clearSession() {
-      const prevUid = this.session && this.session.uid;
       this.session = null;
       this.token = '';
-      this.lastSyncAt = 0;
-      this.lastDataHash = '';
       if (this.cbtState.timerId) clearInterval(this.cbtState.timerId);
-      Data.hapusSemua(prevUid);
       try {
         sessionStorage.removeItem(STORAGE_NS + 'session');
         sessionStorage.removeItem(STORAGE_NS + 'token');
         sessionStorage.removeItem(STORAGE_NS + 'expiresAt');
-        if (prevUid) {
-          sessionStorage.removeItem(getBootStorageKey(prevUid));
-          sessionStorage.removeItem(getSwrStorageKey(prevUid));
-        }
       } catch (_) {}
       localStorage.removeItem(STORAGE_NS + 'session');
       localStorage.removeItem(STORAGE_NS + 'token');
       localStorage.removeItem(STORAGE_NS + 'expiresAt');
-      localStorage.removeItem(STORAGE_NS + 'data');
+      // Bersihkan draf CBT dan salinan data tersimpan (F-K4). Data di memori
+      // dibiarkan apa adanya untuk halaman saat ini; muat ulang membangun
+      // ulang seed bersih tanpa rahasia.
       try {
         const keys = [];
         for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
         keys.forEach(k => {
           if (k && k.indexOf(STORAGE_NS + 'cbt_') === 0) localStorage.removeItem(k);
         });
+        localStorage.removeItem(STORAGE_NS + 'data');
       } catch (_) {}
     }
   };
 
-  function computeAdminDataHash(d) {
-    if (!d) return '';
-    return [
-      simpleHash(d.bankSoal),
-      simpleHash(d.masterJenis),
-      simpleHash(d.sesiUjian),
-      simpleHash(d.peserta),
-      simpleHash(d.jawabanHasil),
-      simpleHash(d.pengaturan),
-      simpleHash(d.penggunaInternal)
-    ].join(':');
-  }
-
   // ==========================================================================
-  // 6. KLIEN API REST & LAYER DATA SWR TURBO 2 (Deduplikasi, Batch, _sesudah)
+  // 6. KLIEN API REST TEROPTIMASI (Deduplikasi, Retry, Idempotensi, Anti-CORS)
   // ==========================================================================
   const _inflight = {};
   let _writeEpoch = 0;
 
-  // Aksi real-time CBT & Monitor Live dikecualikan dari SWR/L2 cache
-  const READ_ACTIONS = new Set([
-    'publicConfig', 'adminBootstrap', 'pesertaBootstrap', 'monitorPoll', 'verifikasiBeritaAcara', 'batch'
-  ]);
-  const SWR_CACHEABLE_READS = new Set([
-    'publicConfig', 'adminBootstrap'
-  ]);
-  const ADMIN_SYNC_WRITE_ACTIONS = new Set([
-    'simpanJenisSoal', 'hapusJenisSoal', 'simpanSoal', 'importBankSoalCsv',
-    'toggleStatusSoal', 'hapusSoal', 'simpanSesiUjian', 'putarTokenSesi',
-    'resetSesiUjian', 'hapusSesiUjian', 'aturWaktuSesi', 'tambahWaktuPeserta',
-    'simpanPeserta', 'resetPinPesertaApi', 'resetStatusPesertaApi', 'hapusPeserta',
-    'simpanPenggunaInternal', 'hapusPenggunaInternal', 'simpanPengaturan',
-    'bekukanPesertaUjian', 'simpanKoreksiKasus', 'migrasiEksekusi'
-  ]);
-
-  function debounceFn(fn, ms) {
-    let t = null;
-    return function () {
-      const args = arguments;
-      const ctx = this;
-      clearTimeout(t);
-      t = setTimeout(() => fn.apply(ctx, args), ms);
-    };
-  }
-
-  const triggerDrainNotif = debounceFn(() => {
-    if (!isLiveMode()) return;
-    fetch(getGasUrl(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'drainNotif', data: {} })
-    }).catch(() => {});
-  }, 600);
-
-  function hangatkanGas(lingkup = 'admin', minIntervalMs = 240000) {
-    if (!isLiveMode()) return;
-    try {
-      const k = STORAGE_NS + 'warm_' + lingkup;
-      const t = Number(sessionStorage.getItem(k) || 0);
-      if (Date.now() - t < minIntervalMs) return;
-      sessionStorage.setItem(k, String(Date.now()));
-      fetch(getGasUrl() + '?w=' + encodeURIComponent(lingkup), { mode: 'no-cors' }).catch(() => {});
-    } catch (_) {}
-  }
-
-  function terapkanBootstrapAdmin(bootData, isFromNetwork = true) {
-    if (!bootData || typeof bootData !== 'object') return false;
-    Store.lastSyncAt = Date.now();
-    const newHash = computeAdminDataHash(bootData);
-    const changed = newHash !== Store.lastDataHash;
-    Store.lastDataHash = newHash;
-    Store.data = Object.assign(Store.data || {}, bootData);
-    if (bootData.pengaturan && bootData.pengaturan.GOOGLE_CLIENT_ID !== undefined) {
-      saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: String(bootData.pengaturan.GOOGLE_CLIENT_ID || '').trim() });
-    }
-    Store.persistData();
-    if (changed || isFromNetwork) {
-      applyBrandingSettings();
-      applyFooterSettings();
-      updateNavBadges();
-    }
-    return changed;
-  }
-
-  const segarkanDiam = debounceFn(() => {
-    if (!Store.session || Store.session.role === 'PESERTA') return;
-    const modalRoot = document.getElementById('modal-root');
-    if (modalRoot && !modalRoot.classList.contains('hidden')) return;
-    const activeEl = document.activeElement;
-    const canvas = document.getElementById('page-canvas');
-    if (activeEl && canvas && canvas.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) {
-      return;
-    }
-    const prevWinY = window.scrollY;
-    const prevCanvasScroll = canvas ? canvas.scrollTop : 0;
-    renderCurrentRoute();
-    if (canvas) canvas.scrollTop = prevCanvasScroll;
-    window.scrollTo(0, prevWinY);
-  }, 120);
-
-  const Data = {
-    c: {},
-    inflight: {},
-    epoch: 0,
-    dipakai: {},
-    antre: null,
-    SEGAR: FRESH_TTL_MS,
-
-    kunci(a, p) {
-      return a + '|' + JSON.stringify(p || {});
-    },
-
-    ambil(a, p = {}, o = {}) {
-      if (!SWR_CACHEABLE_READS.has(a)) {
-        return api(a, p, o).then(r => (r && r.success ? r.data : null));
-      }
-      const k = this.kunci(a, p);
-      const e = this.c[k];
-      const segar = o.ttl == null ? this.SEGAR : o.ttl;
-      this.dipakai[k] = 1;
-      if (e && !o.paksa && !e.tulis) {
-        if (e.basi || Date.now() - e.t > segar) {
-          this._jaringan(a, p, k, true);
-        }
-        return Promise.resolve(e.d);
-      }
-      return this._jaringan(a, p, k, false, !!o.paksa);
-    },
-
-    _jaringan(a, p, k, latar, paksa = false) {
-      const ep = this.epoch;
-      if (this.inflight[k]) return this.inflight[k];
-      const pr = this._antre(a, p, latar, paksa).then(d => {
-        delete this.inflight[k];
-        if (ep !== this.epoch && latar) return d;
-        const lama = this.c[k];
-        const h = simpleHash(d);
-        this.c[k] = { d: d, t: Date.now(), h: h };
-        this.simpanSesi();
-        if (a === 'adminBootstrap' && d) {
-          const changed = terapkanBootstrapAdmin(d, true);
-          if (latar && lama && lama.h !== h && this.dipakai[k] && changed) {
-            segarkanDiam();
-          }
-        }
-        return d;
-      }, err => {
-        delete this.inflight[k];
-        if (latar) return null;
-        throw err;
-      });
-      this.inflight[k] = pr;
-      return pr;
-    },
-
-    _antre(a, p, diam, paksa = false) {
-      return new Promise((ok, gagal) => {
-        if (!this.antre) {
-          this.antre = [];
-          setTimeout(() => this._kirimAntre(), 0);
-        }
-        const payload = paksa ? Object.assign({ _fresh: true }, p || {}) : (p || {});
-        this.antre.push({ a, p: payload, ok, gagal, diam });
-      });
-    },
-
-    _kirimAntre() {
-      const q = this.antre;
-      this.antre = null;
-      while (q && q.length) {
-        const paket = q.splice(0, 10);
-        if (paket.length === 1) {
-          const j = paket[0];
-          api(j.a, j.p, { diam: j.diam }).then(res => {
-            if (res && res.success) j.ok(res.data);
-            else j.gagal(new Error((res && res.message) || 'Gagal memuat data.'));
-          }, j.gagal);
-          continue;
-        }
-        api('batch', { calls: paket.map(j => ({ action: j.a, data: j.p })) }, { diam: paket.every(j => j.diam) })
-          .then(res => {
-            const hasil = (res && res.results) || [];
-            paket.forEach((j, i) => {
-              const r = hasil[i] || {};
-              if (r && r.success) j.ok(r.data);
-              else j.gagal(new Error((r && r.message) || 'Gagal memuat data batch.'));
-            });
-          }, err => paket.forEach(j => j.gagal(err)));
-      }
-    },
-
-    setelahTulis(sesudahReq, sesudahRes) {
-      this.epoch++;
-      Object.keys(this.c).forEach(k => {
-        this.c[k].basi = true;
-        this.c[k].tulis = true;
-      });
-      if (Array.isArray(sesudahRes) && Array.isArray(sesudahReq)) {
-        sesudahRes.forEach((r, i) => {
-          const req = sesudahReq[i];
-          const act = Array.isArray(req) ? req[0] : (req && req.action);
-          const pl = Array.isArray(req) ? (req[1] || {}) : ((req && req.data) || {});
-          if (r && r.success && act && r.data !== undefined) {
-            const key = this.kunci(act, pl);
-            this.c[key] = { d: r.data, t: Date.now(), h: simpleHash(r.data) };
-            if (act === 'adminBootstrap') {
-              const changed = terapkanBootstrapAdmin(r.data, true);
-              if (changed) segarkanDiam();
-            }
-          }
-        });
-        this.simpanSesi();
-      }
-    },
-
-    hapusSemua(uidOpt) {
-      this.c = {};
-      this.inflight = {};
-      this.dipakai = {};
-      this.epoch++;
-      try {
-        const uid = uidOpt || (Store.session && Store.session.uid);
-        if (uid) sessionStorage.removeItem(getSwrStorageKey(uid));
-      } catch (_) {}
-    },
-
-    simpanSesi: debounceFn(() => {
-      try {
-        const uid = Store.session && Store.session.uid;
-        if (!uid) return;
-        const out = {};
-        Object.keys(Data.c)
-          .sort((a, b) => (Data.c[b].t || 0) - (Data.c[a].t || 0))
-          .slice(0, 30)
-          .forEach(k => { out[k] = Data.c[k]; });
-        sessionStorage.setItem(getSwrStorageKey(uid), JSON.stringify(out));
-      } catch (_) {}
-    }, 1000),
-
-    pulihkanSesi(uid) {
-      try {
-        const raw = sessionStorage.getItem(getSwrStorageKey(uid));
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        Object.keys(parsed || {}).forEach(k => {
-          parsed[k].basi = true;
-          Data.c[k] = parsed[k];
-        });
-      } catch (_) {}
-    }
-  };
-
   async function api(action, payload = {}, opts = {}) {
-    const isRead = READ_ACTIONS.has(action);
+    const isRead = /^(publicConfig|adminBootstrap|pesertaBootstrap|monitorPoll|verifikasiBeritaAcara|batch)$/i.test(action);
     if (!isRead) {
       _writeEpoch++;
       return apiExecute(action, payload, opts, false);
@@ -970,21 +688,11 @@
 
     const url = getGasUrl();
     const reqId = opts.reqId || (isRead ? '' : genReqId());
-    const maxAttempts = isRead ? 3 : 1; // Turbo2 §9: JANGAN retry aksi TULIS saat jaringan putus!
-    const timeoutMs = isRead ? 25000 : 45000;
-
-    let bodyPayload = payload || {};
-    let sesudahReq = opts.sesudah || null;
-    if (!sesudahReq && !opts.skipSesudah && ADMIN_SYNC_WRITE_ACTIONS.has(action) && Store.session && Store.session.role !== 'PESERTA') {
-      sesudahReq = [['adminBootstrap', {}]];
-    }
-    if (sesudahReq) {
-      bodyPayload = Object.assign({}, bodyPayload, { _sesudah: sesudahReq });
-    }
+    const maxAttempts = isRead ? 3 : 2;
+    const timeoutMs = isRead ? 25000 : 60000;
 
     let lastErr = null;
-    let busyRetry = 0;
-    for (let attempt = 1; attempt <= maxAttempts || busyRetry > 0;) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       const t0 = performance.now();
@@ -995,7 +703,7 @@
           headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // WAJIB text/plain agar bebas CORS preflight GAS
           body: JSON.stringify({
             action: action,
-            data: bodyPayload,
+            data: payload,
             token: Store.token || '',
             reqId: reqId
           }),
@@ -1005,43 +713,29 @@
         const json = await res.json();
         Perf.record(performance.now() - t0, json.ms || 0, json.cached);
 
-        // Turbo2 §3.8: perbarui token sliding secara diam-diam
-        if (json && json.tokenBaru && Store.session) {
-          Store.saveSession(Store.session, json.tokenBaru);
-        }
-
-        // Turbo2 §3.5: SERVER_BUSY aman diulang otomatis (baik baca maupun tulis, karena lock belum didapat)
-        const errCode = json && json.error && json.error.code;
-        if (json && !json.success && (errCode === 'SERVER_BUSY' || /^SERVER_BUSY:/i.test(json.message || '')) && busyRetry < 2) {
-          busyRetry++;
-          await new Promise(r => setTimeout(r, 700 * busyRetry));
-          continue;
-        }
-
         if (json && json.nq && isLiveMode()) {
-          triggerDrainNotif();
+          // Picu pengurasan antrean notifikasi secara asinkron tanpa memblokir UI
+          setTimeout(() => {
+            fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ action: 'drainNotif', data: {} })
+            }).catch(() => {});
+          }, 300);
         }
 
-        if (!json.success && (errCode === 'AUTH_REQUIRED' || /^UNAUTH:/i.test(json.message || ''))) {
+        if (!json.success && /^UNAUTH:/i.test(json.message || '')) {
           Store.clearSession();
           showShell('login');
           toast('Sesi Anda telah berakhir. Silakan login kembali.', 'warning');
-          return json;
-        }
-
-        if (!isRead && action !== 'batch' && json && json.success) {
-          Data.setelahTulis(sesudahReq, json.sesudah);
         }
         return json;
       } catch (err) {
         clearTimeout(timer);
         lastErr = err;
-        if (isRead && attempt < maxAttempts) {
-          attempt++;
-          await new Promise(r => setTimeout(r, 600 * (attempt - 1)));
-          continue;
+        if (attempt < maxAttempts) {
+          await new Promise(r => setTimeout(r, 500 * attempt));
         }
-        break;
       }
     }
     return {
@@ -1659,27 +1353,28 @@
     renderCurrentRoute();
     Perf.recordInstant('0ms • Instant Render');
 
-    // Revalidasi SWR latar belakang jika data sudah lewat TTL (kecuali monitor-live yang pakai pollMonitorData)
-    if (isLiveMode() && route !== 'monitor-live' && Date.now() - Store.lastSyncAt > FRESH_TTL_MS) {
-      revalidateAdminBackground(false);
+    // Revalidasi SWR latar belakang jika data sudah lewat TTL
+    if (isLiveMode() && Date.now() - Store.lastSyncAt > FRESH_TTL_MS) {
+      revalidateAdminBackground();
     }
   }
 
   async function revalidateAdminBackground(force = false) {
     if (!Store.session || Store.session.role === 'PESERTA') return;
-    if (force) {
-      const res = await api('adminBootstrap', { _fresh: true });
-      if (res && res.success && res.data) {
-        Data.c[Data.kunci('adminBootstrap', {})] = { d: res.data, t: Date.now(), h: simpleHash(res.data) };
-        Data.simpanSesi();
-        terapkanBootstrapAdmin(res.data, true);
+    const res = await api('adminBootstrap', {});
+    if (res && res.success && res.data) {
+      Store.lastSyncAt = Date.now();
+      const newHash = simpleHash(res.data.bankSoal) + ':' + simpleHash(res.data.peserta) + ':' + simpleHash(res.data.jawabanHasil);
+      if (force || newHash !== Store.lastDataHash) {
+        Store.lastDataHash = newHash;
+        Store.data = Object.assign(Store.data || {}, res.data);
+        Store.persistData();
+        applyBrandingSettings();
+        applyFooterSettings();
+        updateNavBadges();
         renderCurrentRoute();
       }
-      return;
     }
-    try {
-      await Data.ambil('adminBootstrap', {}, { ttl: FRESH_TTL_MS });
-    } catch (_) {}
   }
 
   function renderCurrentRoute() {
@@ -4567,11 +4262,24 @@
         const id = btn.getAttribute('data-reset-pin');
         const p = Store.data.peserta.find(x => x.ID_Peserta === id);
         if (!p) return;
-        let pinBaru = String(Math.floor(100000 + Math.random() * 900000));
+        // PATCH v2.7.2 (2026-12-08): jangan pernah menampilkan PIN lokal.
+        // PIN reset yang asli dibuat server (8 karakter) dan hanya ada di
+        // res.pinSekaliTampil. Bila server gagal (success:false) atau
+        // balasannya replay idempoten tanpa PIN (credentialRedacted — terjadi
+        // bila percobaan pertama timeout lalu retry), menampilkan PIN lokal
+        // 6 digit SAMA DENGAN menampilkan PIN palsu yang tidak tersimpan:
+        // peserta pasti gagal login "Kode Peserta atau PIN Akses tidak valid."
         const res = await api('resetPinPesertaApi', { ID_Peserta: id });
-        if (res && res.pinSekaliTampil) pinBaru = res.pinSekaliTampil;
+        if (!res || !res.success) {
+          toast(res && res.message ? res.message : 'Gagal mereset PIN di server. PIN lama masih berlaku — coba lagi.', 'error');
+          return;
+        }
+        if (!res.pinSekaliTampil) {
+          toast('Reset berhasil di server, tapi PIN barunya tidak bisa ditampilkan karena pengiriman terputus. Klik Reset PIN sekali lagi untuk mendapatkan PIN baru.', 'warning');
+          return;
+        }
         Store.persistData();
-        showCredentialModal(p, pinBaru);
+        showCredentialModal(p, res.pinSekaliTampil);
       });
     });
 
@@ -4656,8 +4364,21 @@
         Jumlah_Pindah_Tab: 0
       };
       const res = await api('simpanPeserta', Object.assign({ pinBaru: pinGenerated }, newPst));
-      if (res && res.pinSekaliTampil) pinGenerated = res.pinSekaliTampil;
-      if (res && res.item) Object.assign(newPst, res.item);
+      // PATCH v2.7.2 (2026-12-08): jangan tampilkan kartu kredensial bila
+      // server gagal menyimpan (mis. SERVER_BUSY, Kode Login ganda, flush
+      // gagal). Sebelumnya kartu tetap tampil sehingga admin mengira peserta
+      // sudah terdaftar padahal sheet Peserta kosong — login peserta lalu
+      // gagal "Kode Peserta atau PIN Akses tidak valid." Form dibiarkan
+      // terbuka agar admin bisa memperbaiki dan menyimpan ulang.
+      if (!res || !res.success) {
+        toast(res && res.message ? res.message : 'Gagal menyimpan peserta di server. Peserta belum terdaftar — coba lagi.', 'error');
+        return;
+      }
+      // Bila balasannya replay idempoten tanpa PIN (credentialRedacted),
+      // PIN lokal tetap benar karena PIN pendaftaran dibuat frontend dan
+      // dikirim sebagai pinBaru — jadi pinGenerated dipertahankan.
+      if (res.pinSekaliTampil) pinGenerated = res.pinSekaliTampil;
+      if (res.item) Object.assign(newPst, res.item);
       Store.data.peserta.unshift(newPst);
       Store.persistData();
       closeModal();
@@ -5452,15 +5173,10 @@
     const p = db.pengaturan || {};
     const m = db.rahasiaMask || {};
     const keys = [
-      {
-        key: 'GOOGLE_CLIENT_ID',
-        label: 'GOOGLE_CLIENT_ID (OAuth 2.0 Client ID Login Google Panitia)',
-        type: 'text',
-        placeholder: '1234567890-abcxyz.apps.googleusercontent.com (JANGAN isi Client Secret!)'
-      },
       { key: 'FONNTE_TOKEN', label: 'FONNTE_TOKEN (Token API WhatsApp Notifikasi)' },
-      { key: 'EMAIL_NOTIF_TUJUAN', label: 'EMAIL_NOTIF_TUJUAN (Email Penerima Salinan Berita Acara)', type: 'text' },
-      { key: 'WEBHOOK_SECRET', label: 'WEBHOOK_SECRET (Kunci Integrasi Eksternal)' }
+      { key: 'EMAIL_NOTIF_TUJUAN', label: 'EMAIL_NOTIF_TUJUAN (Email Penerima Salinan Berita Acara)' },
+      { key: 'WEBHOOK_SECRET', label: 'WEBHOOK_SECRET (Kunci Integrasi Eksternal)' },
+      { key: 'GOOGLE_CLIENT_ID', label: 'GOOGLE_CLIENT_ID (OAuth Client ID Opsional)' }
     ];
 
     return `
@@ -5499,17 +5215,13 @@
           <form id="form-rahasia-props" class="flex flex-col gap-3">
             ${keys.map(k => {
               const info = m[k.key] || { ada: false, tampil: '' };
-              const inpType = k.type || 'password';
-              const ph = info.ada
-                ? 'Biarkan kosong agar tetap aman, atau isi nilai baru (__HAPUS__ untuk menghapus)...'
-                : (k.placeholder || 'Tempelkan token/rahasia baru...');
               return `
                 <div class="form-group">
                   <div class="flex items-center justify-between">
                     <label class="form-label">${esc(k.label)}</label>
                     <span class="badge ${info.ada ? 'badge-success' : 'badge-neutral'}">${info.ada ? 'Tersimpan: ' + esc(info.tampil) : 'Belum Diisi'}</span>
                   </div>
-                  <input type="${esc(inpType)}" name="${esc(k.key)}" class="form-control ${k.key === 'GOOGLE_CLIENT_ID' ? 'code-token' : ''}" placeholder="${esc(ph)}" autocomplete="off" />
+                  <input type="password" name="${esc(k.key)}" class="form-control" placeholder="${info.ada ? 'Biarkan kosong agar tetap aman, atau isi nilai baru...' : 'Tempelkan token/rahasia baru...'}" autocomplete="new-password" />
                 </div>
               `;
             }).join('')}
@@ -5599,10 +5311,6 @@
           e.preventDefault();
           const secrets = Object.fromEntries(new FormData(fSec).entries());
           const res = await api('simpanRahasiaAdmin', { secrets });
-          if (res && res.success === false) {
-            toast(res.message || 'Gagal menyimpan ke Script Properties.', 'error');
-            return;
-          }
           if (res && res.rahasiaMask) {
             Store.data.rahasiaMask = res.rahasiaMask;
           } else {
@@ -5613,20 +5321,9 @@
               else Store.data.rahasiaMask[k] = { ada: true, tampil: v.length <= 8 ? '••••••••' : v.slice(0, 4) + '••••••' + v.slice(-3) };
             });
           }
-          if (res && res.googleClientId !== undefined) {
-            Store.data.pengaturan = Store.data.pengaturan || {};
-            Store.data.pengaturan.GOOGLE_CLIENT_ID = res.googleClientId;
-            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: res.googleClientId });
-          } else if (secrets.GOOGLE_CLIENT_ID) {
-            const rawCid = String(secrets.GOOGLE_CLIENT_ID).trim();
-            const nextCid = rawCid === '__HAPUS__' ? '' : rawCid;
-            Store.data.pengaturan = Store.data.pengaturan || {};
-            Store.data.pengaturan.GOOGLE_CLIENT_ID = nextCid;
-            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: nextCid });
-          }
           Store.persistData();
           renderLogAuditAndSystem();
-          toast((res && res.message) || 'Rahasia disimpan aman di Script Properties!', 'success');
+          toast('Rahasia disimpan aman di Script Properties!', 'success');
         });
       }
     } else if (tab === 'migrasi') {
@@ -6495,46 +6192,6 @@
     document.getElementById('sidebar-backdrop').classList.add('hidden');
   }
 
-  function getGoogleClientId() {
-    const p = (Store.data && Store.data.pengaturan) || {};
-    if (p.GOOGLE_CLIENT_ID && String(p.GOOGLE_CLIENT_ID).trim()) {
-      return String(p.GOOGLE_CLIENT_ID).trim();
-    }
-    const fb = getLocalBrandingFallback();
-    return fb.GOOGLE_CLIENT_ID ? String(fb.GOOGLE_CLIENT_ID).trim() : '';
-  }
-
-  function ensureGoogleIdentityLoaded(timeoutMs = 3500) {
-    if (window.google && window.google.accounts && window.google.accounts.oauth2) {
-      return Promise.resolve(true);
-    }
-    return new Promise(resolve => {
-      const start = Date.now();
-      const timer = setInterval(() => {
-        if (window.google && window.google.accounts && window.google.accounts.oauth2) {
-          clearInterval(timer);
-          resolve(true);
-        } else if (Date.now() - start >= timeoutMs) {
-          clearInterval(timer);
-          resolve(false);
-        }
-      }, 60);
-    });
-  }
-
-  function completeInternalLogin(res) {
-    Data.hapusSemua();
-    Store.saveSession(res.user, res.token);
-    if (res.bootstrap) {
-      Data.c[Data.kunci('adminBootstrap', {})] = { d: res.bootstrap, t: Date.now(), h: simpleHash(res.bootstrap) };
-      Data.simpanSesi();
-      terapkanBootstrapAdmin(res.bootstrap, true);
-    }
-    showShell('app');
-    applyRbacSidebar();
-    navigate('dashboard');
-  }
-
   function setupGlobalEvents() {
     // Tab Switcher Login
     const tPeserta = document.getElementById('tab-btn-peserta');
@@ -6542,10 +6199,6 @@
     const fPeserta = document.getElementById('form-login-peserta');
     const fInternal = document.getElementById('form-login-internal');
     const errBox = document.getElementById('login-error-box');
-    const showLoginError = msg => {
-      document.getElementById('login-error-text').textContent = msg;
-      errBox.classList.remove('hidden');
-    };
 
     const switchAuthTab = mode => {
       tPeserta.classList.toggle('active', mode === 'peserta');
@@ -6553,17 +6206,10 @@
       fPeserta.classList.toggle('hidden', mode !== 'peserta');
       fInternal.classList.toggle('hidden', mode !== 'internal');
       errBox.classList.add('hidden');
-      if (mode === 'internal') hangatkanGas('login', 35000);
     };
     tPeserta.addEventListener('click', () => switchAuthTab('peserta'));
     tInternal.addEventListener('click', () => switchAuthTab('internal'));
     document.getElementById('btn-close-login-err').addEventListener('click', () => errBox.classList.add('hidden'));
-
-    // Pre-warm saat pengguna mulai mengetik di kolom login agar respons submit instan
-    ['inp-kode-peserta', 'inp-identitas-internal'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('focus', () => hangatkanGas('login', 35000), { passive: true });
-    });
 
     // Toggle Lihat PIN / Sandi
     document.getElementById('btn-toggle-pin').addEventListener('click', e => {
@@ -6584,166 +6230,64 @@
       e.preventDefault();
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-peserta');
-      const origHtml = btn.innerHTML;
       btn.disabled = true;
       if (!isLiveMode()) {
         btn.disabled = false;
-        showLoginError('Login peserta diblokir dalam Mode Simulasi. Hubungkan backend GAS (mode live) untuk ujian sesungguhnya.');
+        document.getElementById('login-error-text').textContent = 'Login peserta diblokir dalam Mode Simulasi. Hubungkan backend GAS (mode live) untuk ujian sesungguhnya.';
+        errBox.classList.remove('hidden');
         return;
       }
-      btn.innerHTML = '<span class="login-spinner"></span><span>Memvalidasi Sesi...</span>';
       const res = await api('loginPeserta', {
         kodeLogin: document.getElementById('inp-kode-peserta').value,
         pin: document.getElementById('inp-pin-peserta').value,
         tokenUjian: document.getElementById('inp-token-ujian').value
       });
       btn.disabled = false;
-      btn.innerHTML = origHtml;
       if (!res || !res.success) {
-        showLoginError((res && res.message) || 'Gagal memvalidasi token ujian.');
+        document.getElementById('login-error-text').textContent = (res && res.message) || 'Gagal memvalidasi token ujian.';
+        errBox.classList.remove('hidden');
         return;
       }
-      Data.hapusSemua();
       Store.saveSession(res.user, res.token);
       initCbtRoom(res.bootstrap);
     });
 
-    // Login Cepat Google OAuth v2 Khusus Panitia / Penguji / PPK
-    const btnGoogle = document.getElementById('btn-login-google');
-    if (btnGoogle) {
-      btnGoogle.addEventListener('mouseenter', () => hangatkanGas('login', 35000), { passive: true });
-      btnGoogle.addEventListener('click', async () => {
-        errBox.classList.add('hidden');
-        if (!isLiveMode()) {
-          showLoginError('Login Google OAuth v2 memerlukan backend Google Apps Script aktif (Mode Live).');
-          return;
-        }
-
-        // Panaskan mesin GAS & L2 cache selagi popup pemilih akun Google terbuka!
-        hangatkanGas('login', 35000);
-
-        const btnSubmitInt = document.getElementById('btn-submit-internal');
-        const origGoogleHtml = btnGoogle.innerHTML;
-        const restoreGoogleBtn = () => {
-          btnGoogle.disabled = false;
-          btnGoogle.innerHTML = origGoogleHtml;
-          if (btnSubmitInt) btnSubmitInt.disabled = false;
-        };
-
-        let clientId = getGoogleClientId();
-        if (!clientId) {
-          btnGoogle.disabled = true;
-          btnGoogle.innerHTML = '<span class="login-spinner"></span><span>Memuat konfigurasi OAuth...</span>';
-          const freshCfg = await api('publicConfig', { _fresh: true });
-          if (freshCfg && freshCfg.success && freshCfg.data && freshCfg.data.GOOGLE_CLIENT_ID) {
-            clientId = String(freshCfg.data.GOOGLE_CLIENT_ID).trim();
-            Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, freshCfg.data);
-            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: clientId });
-            Store.persistData();
-          }
-          restoreGoogleBtn();
-        }
-
-        if (!clientId) {
-          showLoginError('GOOGLE_CLIENT_ID belum diisi. Masuk dengan e-Mail & Password dulu, lalu tempelkan Client ID di menu Audit, Keamanan & Migrasi → Rahasia Script Properties.');
-          return;
-        }
-
-        const sdkReady = await ensureGoogleIdentityLoaded(3500);
-        if (!sdkReady) {
-          showLoginError('Pustaka Google Identity Services belum termuat. Periksa koneksi internet lalu coba lagi.');
-          return;
-        }
-
-        try {
-          const tokenClient = window.google.accounts.oauth2.initTokenClient({
-            client_id: clientId,
-            scope: 'openid email profile',
-            prompt: 'select_account',
-            callback: async tokenResp => {
-              if (!tokenResp || tokenResp.error || !tokenResp.access_token) {
-                restoreGoogleBtn();
-                if (tokenResp && tokenResp.error && tokenResp.error !== 'access_denied') {
-                  showLoginError('Otorisasi Google dibatalkan atau gagal (' + tokenResp.error + ').');
-                }
-                return;
-              }
-              btnGoogle.disabled = true;
-              if (btnSubmitInt) btnSubmitInt.disabled = true;
-              btnGoogle.innerHTML = '<span class="login-spinner"></span><span>Memverifikasi akun Google...</span>';
-
-              const res = await api('loginGoogle', { accessToken: tokenResp.access_token });
-              restoreGoogleBtn();
-              if (!res || !res.success) {
-                showLoginError((res && res.message) || 'Verifikasi akun Google ditolak.');
-                return;
-              }
-              completeInternalLogin(res);
-              toast(`Selamat datang, ${res.user.nama}!`, 'success');
-            },
-            error_callback: err => {
-              restoreGoogleBtn();
-              if (err && err.type === 'popup_closed') return;
-              if (err && err.type === 'popup_failed_to_open') {
-                showLoginError('Popup login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
-              }
-            }
-          });
-          tokenClient.requestAccessToken({ prompt: 'select_account' });
-        } catch (err) {
-          restoreGoogleBtn();
-          showLoginError('Gagal membuka jendela Google OAuth: ' + (err && err.message ? err.message : String(err)));
-        }
-      });
-    }
-
-    // Submit Login Internal (e-Mail & Password)
+    // Submit Login Internal
     fInternal.addEventListener('submit', async e => {
       e.preventDefault();
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-internal');
-      const origHtml = btn.innerHTML;
       btn.disabled = true;
       if (!isLiveMode() && !isExplicitDemo()) {
         btn.disabled = false;
-        showLoginError('Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja).');
+        document.getElementById('login-error-text').textContent = 'Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja).';
+        errBox.classList.remove('hidden');
         return;
       }
-      if (btnGoogle) btnGoogle.disabled = true;
-      btn.innerHTML = '<span class="login-spinner"></span><span>Memverifikasi...</span>';
       const res = await api('loginInternal', {
         identitas: document.getElementById('inp-identitas-internal').value,
         sandi: document.getElementById('inp-sandi-internal').value
       });
       btn.disabled = false;
-      btn.innerHTML = origHtml;
-      if (btnGoogle) btnGoogle.disabled = false;
       if (!res || !res.success) {
-        showLoginError((res && res.message) || 'Login gagal.');
+        document.getElementById('login-error-text').textContent = (res && res.message) || 'Login gagal.';
+        errBox.classList.remove('hidden');
         return;
       }
-      completeInternalLogin(res);
+      Store.saveSession(res.user, res.token);
+      if (res.bootstrap) {
+        Store.data = Object.assign(Store.data || {}, res.bootstrap);
+        Store.lastSyncAt = Date.now();
+        Store.persistData();
+      }
+      showShell('app');
+      applyRbacSidebar();
+      navigate('dashboard');
     });
 
-    // Klik Navigasi Sidebar (0ms Instant) + Prefetch niat (Turbo2 §4.4)
+    // Klik Navigasi Sidebar (0ms Instant)
     document.querySelectorAll('#sidebar-nav .nav-link').forEach(btn => {
       btn.addEventListener('click', () => navigate(btn.getAttribute('data-route')));
-    });
-    const intentPrefetchAt = {};
-    ['mouseover', 'touchstart', 'focusin'].forEach(evName => {
-      const navEl = document.getElementById('sidebar-nav');
-      if (!navEl) return;
-      navEl.addEventListener(evName, e => {
-        const btn = e.target && e.target.closest ? e.target.closest('.nav-link[data-route]') : null;
-        if (!btn || !isLiveMode() || !Store.session || Store.session.role === 'PESERTA') return;
-        const route = btn.getAttribute('data-route');
-        if (!route || route === 'monitor-live') return;
-        const now = Date.now();
-        if (now - (intentPrefetchAt[route] || 0) < 30000) return;
-        if (now - Store.lastSyncAt <= FRESH_TTL_MS) return;
-        intentPrefetchAt[route] = now;
-        revalidateAdminBackground(false);
-      }, { passive: true });
     });
 
     // Mobile Menu Drawer
@@ -6904,24 +6448,18 @@
         Store.clearSession();
         showShell('login');
       } else {
-        // Turbo2 §4.3: F5 tanpa menunggu — gambar shell & menu langsung dari sessionStorage per-uid,
-        // lalu segarkan diam-diam di latar belakang.
         showShell('app');
         applyRbacSidebar();
         const hashRoute = window.location.hash.replace(/^#\//, '');
         navigate(ROUTE_TITLES[hashRoute] ? hashRoute : 'dashboard');
-        if (isLiveMode()) revalidateAdminBackground(false);
+        if (isLiveMode()) revalidateAdminBackground();
       }
     } else {
       showShell('login');
       if (isLiveMode()) {
-        hangatkanGas('login', 45000); // Panaskan L1 + L2 bootstrap semua role selagi di halaman login
-        const cfgData = await Data.ambil('publicConfig', {}, { ttl: 300000 });
-        if (cfgData) {
-          Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfgData);
-          if (cfgData.GOOGLE_CLIENT_ID !== undefined) {
-            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: String(cfgData.GOOGLE_CLIENT_ID || '').trim() });
-          }
+        const cfg = await api('publicConfig', {});
+        if (cfg && cfg.success && cfg.data) {
+          Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfg.data);
           Store.persistData();
           applyBrandingSettings();
         }
