@@ -750,12 +750,12 @@
     }).catch(() => {});
   }, 600);
 
-  function hangatkanGas(lingkup = 'admin') {
+  function hangatkanGas(lingkup = 'admin', minIntervalMs = 240000) {
     if (!isLiveMode()) return;
     try {
       const k = STORAGE_NS + 'warm_' + lingkup;
       const t = Number(sessionStorage.getItem(k) || 0);
-      if (Date.now() - t < 240000) return; // maks 1x per 4 menit
+      if (Date.now() - t < minIntervalMs) return;
       sessionStorage.setItem(k, String(Date.now()));
       fetch(getGasUrl() + '?w=' + encodeURIComponent(lingkup), { mode: 'no-cors' }).catch(() => {});
     } catch (_) {}
@@ -768,6 +768,9 @@
     const changed = newHash !== Store.lastDataHash;
     Store.lastDataHash = newHash;
     Store.data = Object.assign(Store.data || {}, bootData);
+    if (bootData.pengaturan && bootData.pengaturan.GOOGLE_CLIENT_ID !== undefined) {
+      saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: String(bootData.pengaturan.GOOGLE_CLIENT_ID || '').trim() });
+    }
     Store.persistData();
     if (changed || isFromNetwork) {
       applyBrandingSettings();
@@ -5449,10 +5452,15 @@
     const p = db.pengaturan || {};
     const m = db.rahasiaMask || {};
     const keys = [
+      {
+        key: 'GOOGLE_CLIENT_ID',
+        label: 'GOOGLE_CLIENT_ID (OAuth 2.0 Client ID Login Google Panitia)',
+        type: 'text',
+        placeholder: '1234567890-abcxyz.apps.googleusercontent.com (JANGAN isi Client Secret!)'
+      },
       { key: 'FONNTE_TOKEN', label: 'FONNTE_TOKEN (Token API WhatsApp Notifikasi)' },
-      { key: 'EMAIL_NOTIF_TUJUAN', label: 'EMAIL_NOTIF_TUJUAN (Email Penerima Salinan Berita Acara)' },
-      { key: 'WEBHOOK_SECRET', label: 'WEBHOOK_SECRET (Kunci Integrasi Eksternal)' },
-      { key: 'GOOGLE_CLIENT_ID', label: 'GOOGLE_CLIENT_ID (OAuth Client ID Opsional)' }
+      { key: 'EMAIL_NOTIF_TUJUAN', label: 'EMAIL_NOTIF_TUJUAN (Email Penerima Salinan Berita Acara)', type: 'text' },
+      { key: 'WEBHOOK_SECRET', label: 'WEBHOOK_SECRET (Kunci Integrasi Eksternal)' }
     ];
 
     return `
@@ -5491,13 +5499,17 @@
           <form id="form-rahasia-props" class="flex flex-col gap-3">
             ${keys.map(k => {
               const info = m[k.key] || { ada: false, tampil: '' };
+              const inpType = k.type || 'password';
+              const ph = info.ada
+                ? 'Biarkan kosong agar tetap aman, atau isi nilai baru (__HAPUS__ untuk menghapus)...'
+                : (k.placeholder || 'Tempelkan token/rahasia baru...');
               return `
                 <div class="form-group">
                   <div class="flex items-center justify-between">
                     <label class="form-label">${esc(k.label)}</label>
                     <span class="badge ${info.ada ? 'badge-success' : 'badge-neutral'}">${info.ada ? 'Tersimpan: ' + esc(info.tampil) : 'Belum Diisi'}</span>
                   </div>
-                  <input type="password" name="${esc(k.key)}" class="form-control" placeholder="${info.ada ? 'Biarkan kosong agar tetap aman, atau isi nilai baru...' : 'Tempelkan token/rahasia baru...'}" autocomplete="new-password" />
+                  <input type="${esc(inpType)}" name="${esc(k.key)}" class="form-control ${k.key === 'GOOGLE_CLIENT_ID' ? 'code-token' : ''}" placeholder="${esc(ph)}" autocomplete="off" />
                 </div>
               `;
             }).join('')}
@@ -5587,6 +5599,10 @@
           e.preventDefault();
           const secrets = Object.fromEntries(new FormData(fSec).entries());
           const res = await api('simpanRahasiaAdmin', { secrets });
+          if (res && res.success === false) {
+            toast(res.message || 'Gagal menyimpan ke Script Properties.', 'error');
+            return;
+          }
           if (res && res.rahasiaMask) {
             Store.data.rahasiaMask = res.rahasiaMask;
           } else {
@@ -5597,9 +5613,20 @@
               else Store.data.rahasiaMask[k] = { ada: true, tampil: v.length <= 8 ? '••••••••' : v.slice(0, 4) + '••••••' + v.slice(-3) };
             });
           }
+          if (res && res.googleClientId !== undefined) {
+            Store.data.pengaturan = Store.data.pengaturan || {};
+            Store.data.pengaturan.GOOGLE_CLIENT_ID = res.googleClientId;
+            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: res.googleClientId });
+          } else if (secrets.GOOGLE_CLIENT_ID) {
+            const rawCid = String(secrets.GOOGLE_CLIENT_ID).trim();
+            const nextCid = rawCid === '__HAPUS__' ? '' : rawCid;
+            Store.data.pengaturan = Store.data.pengaturan || {};
+            Store.data.pengaturan.GOOGLE_CLIENT_ID = nextCid;
+            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: nextCid });
+          }
           Store.persistData();
           renderLogAuditAndSystem();
-          toast('Rahasia disimpan aman di Script Properties!', 'success');
+          toast((res && res.message) || 'Rahasia disimpan aman di Script Properties!', 'success');
         });
       }
     } else if (tab === 'migrasi') {
@@ -6468,6 +6495,46 @@
     document.getElementById('sidebar-backdrop').classList.add('hidden');
   }
 
+  function getGoogleClientId() {
+    const p = (Store.data && Store.data.pengaturan) || {};
+    if (p.GOOGLE_CLIENT_ID && String(p.GOOGLE_CLIENT_ID).trim()) {
+      return String(p.GOOGLE_CLIENT_ID).trim();
+    }
+    const fb = getLocalBrandingFallback();
+    return fb.GOOGLE_CLIENT_ID ? String(fb.GOOGLE_CLIENT_ID).trim() : '';
+  }
+
+  function ensureGoogleIdentityLoaded(timeoutMs = 3500) {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+      return Promise.resolve(true);
+    }
+    return new Promise(resolve => {
+      const start = Date.now();
+      const timer = setInterval(() => {
+        if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+          clearInterval(timer);
+          resolve(true);
+        } else if (Date.now() - start >= timeoutMs) {
+          clearInterval(timer);
+          resolve(false);
+        }
+      }, 60);
+    });
+  }
+
+  function completeInternalLogin(res) {
+    Data.hapusSemua();
+    Store.saveSession(res.user, res.token);
+    if (res.bootstrap) {
+      Data.c[Data.kunci('adminBootstrap', {})] = { d: res.bootstrap, t: Date.now(), h: simpleHash(res.bootstrap) };
+      Data.simpanSesi();
+      terapkanBootstrapAdmin(res.bootstrap, true);
+    }
+    showShell('app');
+    applyRbacSidebar();
+    navigate('dashboard');
+  }
+
   function setupGlobalEvents() {
     // Tab Switcher Login
     const tPeserta = document.getElementById('tab-btn-peserta');
@@ -6475,6 +6542,10 @@
     const fPeserta = document.getElementById('form-login-peserta');
     const fInternal = document.getElementById('form-login-internal');
     const errBox = document.getElementById('login-error-box');
+    const showLoginError = msg => {
+      document.getElementById('login-error-text').textContent = msg;
+      errBox.classList.remove('hidden');
+    };
 
     const switchAuthTab = mode => {
       tPeserta.classList.toggle('active', mode === 'peserta');
@@ -6482,10 +6553,17 @@
       fPeserta.classList.toggle('hidden', mode !== 'peserta');
       fInternal.classList.toggle('hidden', mode !== 'internal');
       errBox.classList.add('hidden');
+      if (mode === 'internal') hangatkanGas('login', 35000);
     };
     tPeserta.addEventListener('click', () => switchAuthTab('peserta'));
     tInternal.addEventListener('click', () => switchAuthTab('internal'));
     document.getElementById('btn-close-login-err').addEventListener('click', () => errBox.classList.add('hidden'));
+
+    // Pre-warm saat pengguna mulai mengetik di kolom login agar respons submit instan
+    ['inp-kode-peserta', 'inp-identitas-internal'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('focus', () => hangatkanGas('login', 35000), { passive: true });
+    });
 
     // Toggle Lihat PIN / Sandi
     document.getElementById('btn-toggle-pin').addEventListener('click', e => {
@@ -6506,22 +6584,23 @@
       e.preventDefault();
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-peserta');
+      const origHtml = btn.innerHTML;
       btn.disabled = true;
       if (!isLiveMode()) {
         btn.disabled = false;
-        document.getElementById('login-error-text').textContent = 'Login peserta diblokir dalam Mode Simulasi. Hubungkan backend GAS (mode live) untuk ujian sesungguhnya.';
-        errBox.classList.remove('hidden');
+        showLoginError('Login peserta diblokir dalam Mode Simulasi. Hubungkan backend GAS (mode live) untuk ujian sesungguhnya.');
         return;
       }
+      btn.innerHTML = '<span class="login-spinner"></span><span>Memvalidasi Sesi...</span>';
       const res = await api('loginPeserta', {
         kodeLogin: document.getElementById('inp-kode-peserta').value,
         pin: document.getElementById('inp-pin-peserta').value,
         tokenUjian: document.getElementById('inp-token-ujian').value
       });
       btn.disabled = false;
+      btn.innerHTML = origHtml;
       if (!res || !res.success) {
-        document.getElementById('login-error-text').textContent = (res && res.message) || 'Gagal memvalidasi token ujian.';
-        errBox.classList.remove('hidden');
+        showLoginError((res && res.message) || 'Gagal memvalidasi token ujian.');
         return;
       }
       Data.hapusSemua();
@@ -6529,38 +6608,121 @@
       initCbtRoom(res.bootstrap);
     });
 
-    // Submit Login Internal
+    // Login Cepat Google OAuth v2 Khusus Panitia / Penguji / PPK
+    const btnGoogle = document.getElementById('btn-login-google');
+    if (btnGoogle) {
+      btnGoogle.addEventListener('mouseenter', () => hangatkanGas('login', 35000), { passive: true });
+      btnGoogle.addEventListener('click', async () => {
+        errBox.classList.add('hidden');
+        if (!isLiveMode()) {
+          showLoginError('Login Google OAuth v2 memerlukan backend Google Apps Script aktif (Mode Live).');
+          return;
+        }
+
+        // Panaskan mesin GAS & L2 cache selagi popup pemilih akun Google terbuka!
+        hangatkanGas('login', 35000);
+
+        const btnSubmitInt = document.getElementById('btn-submit-internal');
+        const origGoogleHtml = btnGoogle.innerHTML;
+        const restoreGoogleBtn = () => {
+          btnGoogle.disabled = false;
+          btnGoogle.innerHTML = origGoogleHtml;
+          if (btnSubmitInt) btnSubmitInt.disabled = false;
+        };
+
+        let clientId = getGoogleClientId();
+        if (!clientId) {
+          btnGoogle.disabled = true;
+          btnGoogle.innerHTML = '<span class="login-spinner"></span><span>Memuat konfigurasi OAuth...</span>';
+          const freshCfg = await api('publicConfig', { _fresh: true });
+          if (freshCfg && freshCfg.success && freshCfg.data && freshCfg.data.GOOGLE_CLIENT_ID) {
+            clientId = String(freshCfg.data.GOOGLE_CLIENT_ID).trim();
+            Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, freshCfg.data);
+            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: clientId });
+            Store.persistData();
+          }
+          restoreGoogleBtn();
+        }
+
+        if (!clientId) {
+          showLoginError('GOOGLE_CLIENT_ID belum diisi. Masuk dengan e-Mail & Password dulu, lalu tempelkan Client ID di menu Audit, Keamanan & Migrasi → Rahasia Script Properties.');
+          return;
+        }
+
+        const sdkReady = await ensureGoogleIdentityLoaded(3500);
+        if (!sdkReady) {
+          showLoginError('Pustaka Google Identity Services belum termuat. Periksa koneksi internet lalu coba lagi.');
+          return;
+        }
+
+        try {
+          const tokenClient = window.google.accounts.oauth2.initTokenClient({
+            client_id: clientId,
+            scope: 'openid email profile',
+            prompt: 'select_account',
+            callback: async tokenResp => {
+              if (!tokenResp || tokenResp.error || !tokenResp.access_token) {
+                restoreGoogleBtn();
+                if (tokenResp && tokenResp.error && tokenResp.error !== 'access_denied') {
+                  showLoginError('Otorisasi Google dibatalkan atau gagal (' + tokenResp.error + ').');
+                }
+                return;
+              }
+              btnGoogle.disabled = true;
+              if (btnSubmitInt) btnSubmitInt.disabled = true;
+              btnGoogle.innerHTML = '<span class="login-spinner"></span><span>Memverifikasi akun Google...</span>';
+
+              const res = await api('loginGoogle', { accessToken: tokenResp.access_token });
+              restoreGoogleBtn();
+              if (!res || !res.success) {
+                showLoginError((res && res.message) || 'Verifikasi akun Google ditolak.');
+                return;
+              }
+              completeInternalLogin(res);
+              toast(`Selamat datang, ${res.user.nama}!`, 'success');
+            },
+            error_callback: err => {
+              restoreGoogleBtn();
+              if (err && err.type === 'popup_closed') return;
+              if (err && err.type === 'popup_failed_to_open') {
+                showLoginError('Popup login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
+              }
+            }
+          });
+          tokenClient.requestAccessToken({ prompt: 'select_account' });
+        } catch (err) {
+          restoreGoogleBtn();
+          showLoginError('Gagal membuka jendela Google OAuth: ' + (err && err.message ? err.message : String(err)));
+        }
+      });
+    }
+
+    // Submit Login Internal (e-Mail & Password)
     fInternal.addEventListener('submit', async e => {
       e.preventDefault();
       errBox.classList.add('hidden');
       const btn = document.getElementById('btn-submit-internal');
+      const origHtml = btn.innerHTML;
       btn.disabled = true;
       if (!isLiveMode() && !isExplicitDemo()) {
         btn.disabled = false;
-        document.getElementById('login-error-text').textContent = 'Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja).';
-        errBox.classList.remove('hidden');
+        showLoginError('Mode Simulasi: login internal hanya tersedia dengan flag ?demo=1 di URL (latihan internal saja).');
         return;
       }
+      if (btnGoogle) btnGoogle.disabled = true;
+      btn.innerHTML = '<span class="login-spinner"></span><span>Memverifikasi...</span>';
       const res = await api('loginInternal', {
         identitas: document.getElementById('inp-identitas-internal').value,
         sandi: document.getElementById('inp-sandi-internal').value
       });
       btn.disabled = false;
+      btn.innerHTML = origHtml;
+      if (btnGoogle) btnGoogle.disabled = false;
       if (!res || !res.success) {
-        document.getElementById('login-error-text').textContent = (res && res.message) || 'Login gagal.';
-        errBox.classList.remove('hidden');
+        showLoginError((res && res.message) || 'Login gagal.');
         return;
       }
-      Data.hapusSemua();
-      Store.saveSession(res.user, res.token);
-      if (res.bootstrap) {
-        Data.c[Data.kunci('adminBootstrap', {})] = { d: res.bootstrap, t: Date.now(), h: simpleHash(res.bootstrap) };
-        Data.simpanSesi();
-        terapkanBootstrapAdmin(res.bootstrap, true);
-      }
-      showShell('app');
-      applyRbacSidebar();
-      navigate('dashboard');
+      completeInternalLogin(res);
     });
 
     // Klik Navigasi Sidebar (0ms Instant) + Prefetch niat (Turbo2 §4.4)
@@ -6753,10 +6915,13 @@
     } else {
       showShell('login');
       if (isLiveMode()) {
-        hangatkanGas('admin'); // Turbo2 §4.7: panaskan L1 GAS selagi user mengetik kredensial
+        hangatkanGas('login', 45000); // Panaskan L1 + L2 bootstrap semua role selagi di halaman login
         const cfgData = await Data.ambil('publicConfig', {}, { ttl: 300000 });
         if (cfgData) {
           Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfgData);
+          if (cfgData.GOOGLE_CLIENT_ID !== undefined) {
+            saveLocalBrandingFallback({ GOOGLE_CLIENT_ID: String(cfgData.GOOGLE_CLIENT_ID || '').trim() });
+          }
           Store.persistData();
           applyBrandingSettings();
         }
