@@ -73,12 +73,14 @@
   // 2. TELEMETRI LATENSI (Prinsip 0: Ukur Dulu, Buktikan dengan Angka)
   // ==========================================================================
   const Perf = {
+    lastTotalMs: 0,
     lastServerMs: 0,
     lastNetMs: 0,
     lastCached: true,
     record(totalMs, serverMs, cached) {
+      this.lastTotalMs = Math.max(0, Math.round(totalMs || 0));
       this.lastServerMs = Math.max(0, Math.round(serverMs || 0));
-      this.lastNetMs = Math.max(0, Math.round(totalMs - this.lastServerMs));
+      this.lastNetMs = Math.max(0, this.lastTotalMs - this.lastServerMs);
       this.lastCached = !!cached;
       this.render();
     },
@@ -93,7 +95,7 @@
         el.textContent = '0ms • Lokal Simulasi';
         return;
       }
-      el.textContent = `Srv ${this.lastServerMs}ms • ${this.lastCached ? 'Cache HIT' : 'Live Sheets'}`;
+      el.textContent = `Total ${this.lastTotalMs}ms • Srv ${this.lastServerMs}ms • Net ${this.lastNetMs}ms • ${this.lastCached ? 'Cache HIT' : 'Live Sheets'}`;
     }
   };
 
@@ -613,11 +615,32 @@
       }
     },
 
-    persistData() {
+    _persistTimer: null,
+    persistDataSkrg() {
       try {
         // Jangan pernah menulis kunci jawaban / kredensial ke localStorage.
         localStorage.setItem(STORAGE_NS + 'data', JSON.stringify(stripSecretsFromData(this.data)));
       } catch (_) {}
+    },
+    // v2.7.5: penulisan cache localStorage ditunda ke waktu idle browser agar
+    // tidak memblokir tampilan (kartu PIN, dashboard sesudah login). Data
+    // server tetap sumber kebenaran; cache ditulis menyusul dan dipaksa
+    // flush saat tab disembunyikan/ditutup (lihat pendengar di bawah).
+    persistData() {
+      if (this._persistTimer) return;
+      const tulis = () => { this._persistTimer = null; this.persistDataSkrg(); };
+      if (window.requestIdleCallback) {
+        this._persistTimer = window.requestIdleCallback(tulis, { timeout: 800 });
+      } else {
+        this._persistTimer = setTimeout(tulis, 30);
+      }
+    },
+    flushPersistData() {
+      if (!this._persistTimer) return;
+      if (window.cancelIdleCallback) { try { window.cancelIdleCallback(this._persistTimer); } catch (_) {} }
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+      this.persistDataSkrg();
     },
 
     saveSession(user, token) {
@@ -4269,7 +4292,12 @@
         // bila percobaan pertama timeout lalu retry), menampilkan PIN lokal
         // 6 digit SAMA DENGAN menampilkan PIN palsu yang tidak tersimpan:
         // peserta pasti gagal login "Kode Peserta atau PIN Akses tidak valid."
+        btn.disabled = true;
+        const labelAsliBtn = btn.innerHTML;
+        btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">hourglass_top</span><span>Mereset…</span>';
         const res = await api('resetPinPesertaApi', { ID_Peserta: id });
+        btn.disabled = false;
+        btn.innerHTML = labelAsliBtn;
         if (!res || !res.success) {
           toast(res && res.message ? res.message : 'Gagal mereset PIN di server. PIN lama masih berlaku — coba lagi.', 'error');
           return;
@@ -6513,6 +6541,11 @@
   // 21. BOOTSTRAP APLIKASI SAAT DOM SIAP
   // ==========================================================================
   document.addEventListener('DOMContentLoaded', async () => {
+    // v2.7.5: paksa tulis cache tertunda sebelum tab disembunyikan/ditutup.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') Store.flushPersistData();
+    });
+    window.addEventListener('beforeunload', () => Store.flushPersistData());
     Store.init();
     setupGlobalEvents();
     updateEnvBanner();
@@ -6541,6 +6574,10 @@
     } else {
       showShell('login');
       if (isLiveMode()) {
+        // v2.7.5: hangatkan backend selagi pengguna mengisi formulir login —
+        // memanaskan cache tabel + bootstrap admin di server (hangatkan_)
+        // agar login pertama tidak membayar bangun-dingin GAS + bangun cache.
+        try { fetch(getGasUrl() + '?w=login', { mode: 'no-cors' }).catch(() => {}); } catch (_) {}
         const cfg = await api('publicConfig', {});
         if (cfg && cfg.success && cfg.data) {
           Store.data.pengaturan = Object.assign(Store.data.pengaturan || {}, cfg.data);
