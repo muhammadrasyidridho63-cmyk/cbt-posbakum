@@ -6285,6 +6285,90 @@
       navigate('dashboard');
     });
 
+    // Login Google (Panitia / Penguji / PPK): tombol resmi GIS dirender
+    // menggantikan tombol kustom bila GOOGLE_CLIENT_ID terisi di config.js.
+    // Backend memverifikasi id_token (aud harus sama dengan Script Property
+    // GOOGLE_CLIENT_ID) dan mencocokkan email ke Pengguna_Internal.
+    const btnGoogle = document.getElementById('btn-login-google');
+    const googleClientId = (typeof GOOGLE_CLIENT_ID === 'string') ? GOOGLE_CLIENT_ID.trim() : '';
+    let googleInitDone = false;
+    let googleRendered = false;
+    const tampilErrLogin = (msg) => {
+      document.getElementById('login-error-text').textContent = msg;
+      errBox.classList.remove('hidden');
+    };
+    const onGoogleCredential = async (resp) => {
+      errBox.classList.add('hidden');
+      const res = await api('loginGoogle', { idToken: resp && resp.credential });
+      if (!res || !res.success) {
+        tampilErrLogin((res && res.message) || 'Login Google gagal.');
+        return;
+      }
+      Store.saveSession(res.user, res.token);
+      if (res.bootstrap) {
+        Store.data = Object.assign(Store.data || {}, res.bootstrap);
+        Store.lastSyncAt = Date.now();
+        Store.persistData();
+      }
+      showShell('app');
+      applyRbacSidebar();
+      navigate('dashboard');
+    };
+    const initGoogleButton = (attempt) => {
+      if (!btnGoogle || googleRendered) return;
+      if (!googleClientId) {
+        if (!btnGoogle.dataset.googleBound) {
+          btnGoogle.dataset.googleBound = '1';
+          btnGoogle.addEventListener('click', () => {
+            tampilErrLogin('Login Google belum dikonfigurasi: GOOGLE_CLIENT_ID masih kosong di js/config.js.');
+          });
+        }
+        return;
+      }
+      if (!isLiveMode()) {
+        if (!btnGoogle.dataset.googleBound) {
+          btnGoogle.dataset.googleBound = '1';
+          btnGoogle.addEventListener('click', () => {
+            tampilErrLogin('Login Google hanya tersedia di mode live (backend GAS terhubung).');
+          });
+        }
+        return;
+      }
+      if (!(window.google && google.accounts && google.accounts.id)) {
+        if ((attempt || 0) < 15) setTimeout(() => initGoogleButton((attempt || 0) + 1), 400);
+        return;
+      }
+      if (!googleInitDone) {
+        google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: onGoogleCredential,
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+        googleInitDone = true;
+      }
+      const wrap = document.createElement('div');
+      wrap.id = 'btn-google-gis-wrap';
+      wrap.style.display = 'flex';
+      wrap.style.justifyContent = 'center';
+      btnGoogle.parentNode.insertBefore(wrap, btnGoogle.nextSibling);
+      btnGoogle.classList.add('hidden');
+      const targetWidth = Math.min(400, Math.max(240, wrap.offsetWidth || 320));
+      google.accounts.id.renderButton(wrap, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'signin_with',
+        shape: 'rectangular',
+        logo_alignment: 'center',
+        locale: 'id',
+        width: targetWidth
+      });
+      googleRendered = true;
+    };
+    initGoogleButton(0);
+    if (tInternal) tInternal.addEventListener('click', () => initGoogleButton(0));
+
     // Klik Navigasi Sidebar (0ms Instant)
     document.querySelectorAll('#sidebar-nav .nav-link').forEach(btn => {
       btn.addEventListener('click', () => navigate(btn.getAttribute('data-route')));
