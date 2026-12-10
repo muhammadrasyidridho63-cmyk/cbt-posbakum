@@ -77,11 +77,19 @@
     lastServerMs: 0,
     lastNetMs: 0,
     lastCached: true,
-    record(totalMs, serverMs, cached) {
+    lastTiming: null,
+    lastAction: '',
+    record(totalMs, serverMs, cached, timing, action) {
       this.lastTotalMs = Math.max(0, Math.round(totalMs || 0));
       this.lastServerMs = Math.max(0, Math.round(serverMs || 0));
       this.lastNetMs = Math.max(0, this.lastTotalMs - this.lastServerMs);
       this.lastCached = !!cached;
+      this.lastTiming = timing || null;
+      this.lastAction = action || '';
+      // v2.7.6: rincian per tahap server ke console + tooltip label.
+      if (timing) {
+        try { console.info('[Perf]', this.lastAction, 'total', this.lastTotalMs + 'ms', 'srv', this.lastServerMs + 'ms', 'net', this.lastNetMs + 'ms', timing); } catch (_) {}
+      }
       this.render();
     },
     recordInstant(label) {
@@ -96,6 +104,10 @@
         return;
       }
       el.textContent = `Total ${this.lastTotalMs}ms • Srv ${this.lastServerMs}ms • Net ${this.lastNetMs}ms • ${this.lastCached ? 'Cache HIT' : 'Live Sheets'}`;
+      if (this.lastTiming) {
+        el.title = (this.lastAction ? this.lastAction + ' — ' : '') +
+          Object.keys(this.lastTiming).map(k => k + ' ' + this.lastTiming[k] + 'ms').join(' • ');
+      }
     }
   };
 
@@ -734,7 +746,7 @@
         });
         clearTimeout(timer);
         const json = await res.json();
-        Perf.record(performance.now() - t0, json.ms || 0, json.cached);
+        Perf.record(performance.now() - t0, json.ms || 0, json.cached, json.timing, action);
 
         if (json && json.nq && isLiveMode()) {
           // Picu pengurasan antrean notifikasi secara asinkron tanpa memblokir UI
@@ -1374,7 +1386,8 @@
     });
 
     renderCurrentRoute();
-    Perf.recordInstant('0ms • Instant Render');
+    // v2.7.6: jangan timpa angka request terakhir dengan label render.
+    if (!Perf.lastTotalMs) Perf.recordInstant('0ms • Instant Render');
 
     // Revalidasi SWR latar belakang jika data sudah lewat TTL
     if (isLiveMode() && Date.now() - Store.lastSyncAt > FRESH_TTL_MS) {
