@@ -123,6 +123,30 @@
       .replace(/'/g, '&#39;');
   }
 
+  // v2.7.7: Master_Jenis_Soal.ID_Sesi boleh daftar ID sesi dipisah koma;
+  // kosong = Global (semua sesi). Selaras dengan helper backend Kode.gs.
+  function parseDaftarSesiJenis(nilai) {
+    const mentah = Array.isArray(nilai) ? nilai : String(nilai === undefined || nilai === null ? '' : nilai).split(',');
+    const hasil = [];
+    mentah.forEach(x => {
+      const id = String(x || '').trim().toUpperCase();
+      if (id && hasil.indexOf(id) === -1) hasil.push(id);
+    });
+    return hasil;
+  }
+
+  function jenisBerlakuUntukSesi(jns, idSesi) {
+    if (!jns) return true;
+    const daftar = parseDaftarSesiJenis(jns.ID_Sesi);
+    if (!daftar.length) return true;
+    return daftar.indexOf(String(idSesi || '').trim().toUpperCase()) > -1;
+  }
+
+  function jenisAktifAutoPg(j) {
+    return String((j && j.Status_Aktif) || 'TRUE').toUpperCase() !== 'FALSE' &&
+      String((j && j.Tipe_Penilaian) || 'AUTO_PG').toUpperCase() !== 'RUBRIK_MANUAL';
+  }
+
   function genReqId() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
     return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
@@ -895,13 +919,53 @@
         };
       }
 
-      case 'simpanJenisSoal':
+      case 'simpanJenisSoal': {
+        // v2.7.7 simulator: normalisasi daftar sesi + tolak ID tak dikenal.
+        const daftar = parseDaftarSesiJenis(data.ID_Sesi);
+        const valid = new Set((db.sesiUjian || []).map(x => String(x.ID_Sesi).toUpperCase()));
+        const takDikenal = daftar.filter(id => !valid.has(id));
+        if (takDikenal.length) {
+          return { success: false, message: 'ID Sesi tidak terdaftar: ' + takDikenal.join(', ') + '. Pilih sesi yang sudah ada di menu Sesi & Token Ujian, atau kosongkan untuk jenis soal Global.' };
+        }
+        const jns = (db.masterJenis || []).find(x => String(x.ID_Jenis).toUpperCase() === String(data.ID_Jenis || '').toUpperCase());
+        if (jns) jns.ID_Sesi = daftar.join(',');
+        Store.persistData();
+        return { success: true, simulated: true, item: Object.assign({}, data, { ID_Sesi: daftar.join(',') }) };
+      }
+
+      case 'simpanSesiUjian': {
+        // v2.7.7 simulator: sinkronisasi jenis<->sesi + tolak sesi 0 soal.
+        const sesiId = String(data.ID_Sesi || '').trim().toUpperCase();
+        const jenisList = db.masterJenis || [];
+        const terpilih = new Set((Array.isArray(data.ID_Jenis_Terpilih) ? data.ID_Jenis_Terpilih : [])
+          .map(x => String(x || '').trim().toUpperCase()).filter(Boolean));
+        let adaGlobalAktif = false;
+        let terpilihAktif = 0;
+        jenisList.forEach(j => {
+          const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+          if (!daftar.length) { if (jenisAktifAutoPg(j)) adaGlobalAktif = true; return; }
+          if (terpilih.has(String(j.ID_Jenis).toUpperCase()) && jenisAktifAutoPg(j)) terpilihAktif++;
+        });
+        if (!adaGlobalAktif && !terpilihAktif) {
+          return { success: false, message: 'Sesi "' + sesiId + '" tidak akan kebagian soal: belum ada jenis soal yang dipilih untuk sesi ini dan tidak ada jenis soal Global yang aktif. Centang minimal satu jenis soal pada form sesi, atau buat jenis soal Global di menu Master Jenis Soal, lalu simpan lagi.' };
+        }
+        jenisList.forEach(j => {
+          const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+          if (!daftar.length) return;
+          const dipilih = terpilih.has(String(j.ID_Jenis).toUpperCase());
+          const terikat = daftar.indexOf(sesiId) > -1;
+          if (dipilih && !terikat) j.ID_Sesi = daftar.concat([sesiId]).join(',');
+          else if (!dipilih && terikat) j.ID_Sesi = daftar.filter(id => id !== sesiId).join(',');
+        });
+        Store.persistData();
+        return { success: true, simulated: true, item: data };
+      }
+
       case 'hapusJenisSoal':
       case 'simpanSoal':
       case 'importBankSoalCsv':
       case 'toggleStatusSoal':
       case 'hapusSoal':
-      case 'simpanSesiUjian':
       case 'putarTokenSesi':
       case 'hapusSesiUjian':
       case 'simpanPeserta':
@@ -1146,10 +1210,7 @@
         if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return false;
         const jns = jenisMap[q.ID_Jenis_Soal];
         if (jns && jns.Tipe_Penilaian === 'RUBRIK_MANUAL') return false;
-        if (jns && jns.ID_Sesi && String(jns.ID_Sesi).trim() !== '') {
-          return String(jns.ID_Sesi).trim() === String(sesi.ID_Sesi).trim();
-        }
-        return true;
+        return jenisBerlakuUntukSesi(jns, sesi.ID_Sesi); // v2.7.7: daftar koma / global
       })
       .map((q, idx) => {
         const jns = jenisMap[q.ID_Jenis_Soal] || { Tipe_Penilaian: 'AUTO_PG', Nama_Jenis_Soal: 'Pilihan Ganda' };
@@ -1825,10 +1886,13 @@
 
     const formatJenisLabel = j => {
       const prefix = j.Kode_Soal ? `[${j.Kode_Soal}] ` : '';
-      const sesiObj = j.ID_Sesi ? sesiMap[j.ID_Sesi] : null;
-      const sesiTag = sesiObj
-        ? ` — ${sesiObj.Nama_Seleksi} (${j.ID_Sesi})`
-        : (j.ID_Sesi ? ` — ${j.ID_Sesi}` : ' — Semua Event (Global)');
+      const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+      const sesiTag = daftar.length
+        ? ' — ' + daftar.map(id => {
+            const sesiObj = sesiMap[id];
+            return sesiObj ? `${sesiObj.Nama_Seleksi} (${id})` : id;
+          }).join(', ')
+        : ' — Semua Event (Global)';
       return `${prefix}${j.Nama_Jenis_Soal}${sesiTag}`;
     };
 
@@ -2218,7 +2282,7 @@
       String(j.ID_Jenis || '').trim().toUpperCase() === upper ||
       String(j.Kode_Soal || '').trim().toUpperCase() === upper ||
       String(j.Nama_Jenis_Soal || '').trim().toUpperCase() === upper ||
-      (j.ID_Sesi && String(j.ID_Sesi).trim().toUpperCase() === upper)
+      parseDaftarSesiJenis(j.ID_Sesi).indexOf(upper) > -1
     );
     if (found) return found;
     // 2. Cocokkan alias tipe umum (PG / AUTO_PG / Pilihan Ganda vs RUBRIK / KASUS / ESAI)
@@ -2562,10 +2626,11 @@
 
     const list = jenisFilterSesi
       ? allList.filter(j => {
-          const jSesi = String(j.ID_Sesi || '').trim();
-          if (jenisFilterSesi === '__GLOBAL__') return !jSesi;
-          // Jenis soal Global (!jSesi) berlaku untuk semua event, sehingga tetap tampil saat memilih sesi tertentu
-          return jSesi === jenisFilterSesi || !jSesi;
+          const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+          if (jenisFilterSesi === '__GLOBAL__') return !daftar.length;
+          // Jenis Global berlaku untuk semua event, tetap tampil saat memilih sesi tertentu.
+          // v2.7.7: jenis berdaftar koma tampil di tiap sesi yang tercantum.
+          return !daftar.length || daftar.indexOf(String(jenisFilterSesi).toUpperCase()) > -1;
         })
       : allList;
 
@@ -2615,7 +2680,7 @@
                 </thead>
                 <tbody>
                   ${list.map(j => {
-                    const sesiObj = j.ID_Sesi ? sesiMap[j.ID_Sesi] : null;
+                    const daftarSesiJenis = parseDaftarSesiJenis(j.ID_Sesi);
                     return `
                     <tr>
                       <td>
@@ -2624,12 +2689,10 @@
                       </td>
                       <td>
                         <div class="font-bold">${esc(j.Nama_Jenis_Soal)}</div>
-                        <div class="mt-1">
-                          ${sesiObj
-                            ? `<span class="badge badge-info">Event: ${esc(sesiObj.Nama_Seleksi)}</span>`
-                            : (j.ID_Sesi
-                              ? `<span class="badge badge-info">Event: ${esc(j.ID_Sesi)}</span>`
-                              : '<span class="badge badge-neutral">Semua Event (Global)</span>')}
+                        <div class="mt-1 flex flex-wrap gap-1">
+                          ${daftarSesiJenis.length
+                            ? daftarSesiJenis.map(id => `<span class="badge badge-info">Event: ${esc(sesiMap[id] ? sesiMap[id].Nama_Seleksi : id)} (${esc(id)})</span>`).join('')
+                            : '<span class="badge badge-neutral">Semua Event (Global)</span>'}
                         </div>
                         <div class="text-xs text-muted mt-1">${esc(j.Deskripsi_Rubrik_Default || '-')}</div>
                       </td>
@@ -2670,12 +2733,18 @@
                 </div>
               </div>
               <div class="form-group">
-                <label class="form-label">Event / Sesi Ujian Terkait</label>
-                <select name="ID_Sesi" class="form-control">
-                  <option value="" ${!cur.ID_Sesi ? 'selected' : ''}>Semua Event (Global / Tidak Terikat Sesi)</option>
-                  ${sesiList.map(s => `<option value="${esc(s.ID_Sesi)}" ${String(cur.ID_Sesi || '') === String(s.ID_Sesi) ? 'selected' : ''}>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</option>`).join('')}
-                </select>
-                <span class="text-xs text-muted">Jika dipilih, butir soal dengan jenis ini hanya muncul pada event/sesi ujian tersebut.</span>
+                <label class="form-label">Event / Sesi Ujian Terkait (boleh lebih dari satu)</label>
+                <div class="flex flex-col gap-2" id="jenis-sesi-checkboxes">
+                  <label class="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="ID_Sesi_Global" value="1" ${!parseDaftarSesiJenis(cur.ID_Sesi).length ? 'checked' : ''} />
+                    <span><b>Semua Event (Global)</b> — soal jenis ini disajikan di semua sesi</span>
+                  </label>
+                  ${sesiList.map(s => `<label class="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="ID_Sesi_Terpilih" value="${esc(s.ID_Sesi)}" ${parseDaftarSesiJenis(cur.ID_Sesi).indexOf(String(s.ID_Sesi).toUpperCase()) > -1 ? 'checked' : ''} />
+                    <span>${esc(s.Nama_Seleksi)} (${esc(s.ID_Sesi)})</span>
+                  </label>`).join('')}
+                </div>
+                <span class="text-xs text-muted">Centang satu atau beberapa sesi agar soal jenis ini hanya muncul di sesi tersebut. Bila Global dicentang, pilihan sesi diabaikan.</span>
               </div>
               <div class="form-group">
                 <label class="form-label">Nama Jenis Soal</label>
@@ -2715,6 +2784,20 @@
       });
     }
 
+    // v2.7.7: Global dan pilihan sesi saling meniadakan secara visual.
+    const cbGlobalJenis = el.querySelector('input[name="ID_Sesi_Global"]');
+    const cbSesiJenis = Array.from(el.querySelectorAll('input[name="ID_Sesi_Terpilih"]'));
+    const sinkronCheckboxJenis = () => {
+      const globalAktif = !!(cbGlobalJenis && cbGlobalJenis.checked);
+      cbSesiJenis.forEach(cb => { cb.disabled = globalAktif; });
+    };
+    if (cbGlobalJenis) cbGlobalJenis.addEventListener('change', sinkronCheckboxJenis);
+    cbSesiJenis.forEach(cb => cb.addEventListener('change', () => {
+      if (cb.checked && cbGlobalJenis) cbGlobalJenis.checked = false;
+      sinkronCheckboxJenis();
+    }));
+    sinkronCheckboxJenis();
+
     const cancelBtn = document.getElementById('btn-cancel-jns');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { editJenisTarget = null; renderMasterJenis(); });
 
@@ -2728,10 +2811,17 @@
         return;
       }
       const kodeVal = String(fd.get('Kode_Soal') || idVal).trim().toUpperCase();
+      // v2.7.7: Global -> ID_Sesi kosong; selain itu daftar koma sesi tercentang.
+      const jenisGlobal = !!fd.get('ID_Sesi_Global');
+      const sesiTerpilih = jenisGlobal ? [] : fd.getAll('ID_Sesi_Terpilih').map(x => String(x).trim().toUpperCase()).filter(Boolean);
+      if (!jenisGlobal && !sesiTerpilih.length) {
+        toast('Pilih minimal satu sesi untuk jenis soal ini, atau centang Semua Event (Global).', 'error');
+        return;
+      }
       const item = {
         ID_Jenis: idVal,
         Kode_Soal: kodeVal,
-        ID_Sesi: String(fd.get('ID_Sesi') || '').trim(),
+        ID_Sesi: sesiTerpilih.join(','),
         Nama_Jenis_Soal: String(fd.get('Nama_Jenis_Soal') || '').trim(),
         Tipe_Penilaian: fd.get('Tipe_Penilaian'),
         Bobot_Default: Number(fd.get('Bobot_Default')) || 20,
@@ -2746,10 +2836,10 @@
       // Proteksi agar mode Tambah Baru tidak menimpa/menghilangkan master jenis soal sesi lain
       if (!isEdit && existingIdx > -1) {
         const prevItem = Store.data.masterJenis[existingIdx];
-        const prevSesiObj = prevItem.ID_Sesi ? sesiMap[prevItem.ID_Sesi] : null;
-        const prevEventLabel = prevSesiObj
-          ? `${prevSesiObj.Nama_Seleksi} (${prevItem.ID_Sesi})`
-          : (prevItem.ID_Sesi ? prevItem.ID_Sesi : 'Semua Event (Global)');
+        const prevDaftar = parseDaftarSesiJenis(prevItem.ID_Sesi);
+        const prevEventLabel = prevDaftar.length
+          ? prevDaftar.map(id => sesiMap[id] ? `${sesiMap[id].Nama_Seleksi} (${id})` : id).join(', ')
+          : 'Semua Event (Global)';
         toast(`ID Jenis Soal "${item.ID_Jenis}" sudah digunakan pada ${prevEventLabel}. Gunakan ID unik lain agar data sebelumnya tidak tertimpa, atau klik tombol Edit.`, 'error');
         const idInp = e.target.querySelector('input[name="ID_Jenis"]');
         if (idInp) {
@@ -2769,10 +2859,12 @@
       editJenisTarget = null;
       // Jika filter aktif tidak mencakup event dari item yang baru disimpan, sesuaikan agar langsung terlihat
       if (jenisFilterSesi) {
-        if (jenisFilterSesi === '__GLOBAL__' && item.ID_Sesi) {
-          jenisFilterSesi = item.ID_Sesi;
-        } else if (jenisFilterSesi !== '__GLOBAL__' && item.ID_Sesi && item.ID_Sesi !== jenisFilterSesi) {
-          jenisFilterSesi = item.ID_Sesi;
+        const daftarItem = parseDaftarSesiJenis(item.ID_Sesi);
+        if (jenisFilterSesi === '__GLOBAL__' && daftarItem.length) {
+          jenisFilterSesi = daftarItem[0];
+        } else if (jenisFilterSesi !== '__GLOBAL__' && daftarItem.length &&
+            daftarItem.indexOf(String(jenisFilterSesi).toUpperCase()) === -1) {
+          jenisFilterSesi = daftarItem[0];
         }
       }
 
@@ -3613,6 +3705,16 @@
       Acak_Opsi_PG: 'TRUE',
       Status_Sesi: 'Aktif'
     };
+    // v2.7.7: jenis soal yang disajikan di sesi ini. Jenis Global selalu
+    // ikut (tercentang terkunci); jenis lain dicentang sesuai keterikatan
+    // saat ini (edit) atau kosong (sesi baru, panitia wajib memilih).
+    const jenisUntukSesi = (Store.data.masterJenis || []).filter(jenisAktifAutoPg);
+    const jumlahSoalPerJenis = {};
+    (Store.data.bankSoal || []).forEach(q => {
+      if (String(q.Status_Aktif).toUpperCase() === 'FALSE') return;
+      jumlahSoalPerJenis[q.ID_Jenis_Soal] = (jumlahSoalPerJenis[q.ID_Jenis_Soal] || 0) + 1;
+    });
+    const adaJenisGlobal = jenisUntukSesi.some(j => !parseDaftarSesiJenis(j.ID_Sesi).length);
     showModal(`
       <div class="modal-box">
         <div class="flex items-center justify-between mb-3">
@@ -3662,6 +3764,22 @@
               </select>
             </div>
           </div>
+          <div class="form-group">
+            <label class="form-label">Jenis soal yang disajikan di sesi ini</label>
+            <div class="flex flex-col gap-2" id="sesi-jenis-checkboxes">
+              ${jenisUntukSesi.map(j => {
+                const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+                const global = !daftar.length;
+                const tercentang = global || (!!existing && daftar.indexOf(String(s.ID_Sesi).toUpperCase()) > -1);
+                return `<label class="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="ID_Jenis_Terpilih" value="${esc(j.ID_Jenis)}" ${tercentang ? 'checked' : ''} ${global ? 'disabled' : ''} />
+                  <span>${esc(j.Kode_Soal ? '[' + j.Kode_Soal + '] ' : '')}${esc(j.Nama_Jenis_Soal)} — ${esc(jumlahSoalPerJenis[j.ID_Jenis] || 0)} soal${global ? ' <span class="badge badge-neutral">Global — selalu ikut</span>' : ''}</span>
+                </label>`;
+              }).join('') || '<span class="text-xs text-muted">Belum ada jenis soal AUTO_PG aktif. Buat dulu di menu Master Jenis Soal.</span>'}
+            </div>
+            <div id="sesi-jenis-peringatan" class="text-xs mt-1" style="color:var(--danger-solid);"></div>
+            <span class="text-xs text-muted">Sesi tanpa jenis soal terpilih (dan tanpa jenis Global) akan ditolak server agar peserta tidak disajikan 0 soal.</span>
+          </div>
           <input type="hidden" name="Token_Ujian" value="${esc(s.Token_Ujian)}" />
           <div class="flex justify-end gap-2 mt-2">
             <button type="button" data-close-modal class="btn btn-secondary">Batal</button>
@@ -3670,9 +3788,30 @@
         </form>
       </div>
     `);
+    const perbaruiPeringatanJenisSesi = () => {
+      const kotak = document.getElementById('sesi-jenis-peringatan');
+      if (!kotak) return;
+      const adaTercentang = Array.from(document.querySelectorAll('input[name="ID_Jenis_Terpilih"]:checked:not(:disabled)')).length > 0;
+      kotak.textContent = (!adaTercentang && !adaJenisGlobal)
+        ? 'Peringatan: belum ada jenis soal yang dipilih dan tidak ada jenis Global aktif — sesi ini akan kebagian 0 soal dan penyimpanan akan ditolak.'
+        : '';
+    };
+    document.querySelectorAll('input[name="ID_Jenis_Terpilih"]').forEach(cb => {
+      cb.addEventListener('change', perbaruiPeringatanJenisSesi);
+    });
+    perbaruiPeringatanJenisSesi();
+
     document.getElementById('form-modal-sesi').addEventListener('submit', async e => {
       e.preventDefault();
-      const raw = Object.fromEntries(new FormData(e.target).entries());
+      const fdSesi = new FormData(e.target);
+      const raw = Object.fromEntries(fdSesi.entries());
+      // v2.7.7: hanya jenis non-global yang dikirim; global selalu ikut.
+      const idJenisTerpilih = fdSesi.getAll('ID_Jenis_Terpilih').map(x => String(x).trim().toUpperCase()).filter(Boolean);
+      if (!idJenisTerpilih.length && !adaJenisGlobal) {
+        perbaruiPeringatanJenisSesi();
+        toast('Pilih minimal satu jenis soal untuk sesi ini, atau buat jenis soal Global terlebih dahulu. Sesi tanpa jenis soal akan kebagian 0 soal.', 'error');
+        return;
+      }
       const item = {
         ID_Sesi: raw.ID_Sesi,
         Tahun_Anggaran: raw.Tahun_Anggaran,
@@ -3685,16 +3824,37 @@
         Status_Sesi: raw.Status_Sesi,
         Acak_Urutan_Soal: raw.Acak_Urutan_Soal,
         Acak_Opsi_PG: raw.Acak_Opsi_PG,
-        Token_Ujian: raw.Token_Ujian
+        Token_Ujian: raw.Token_Ujian,
+        ID_Jenis_Terpilih: idJenisTerpilih
       };
+      const snapshotSesi = (Store.data.sesiUjian || []).map(x => Object.assign({}, x));
+      const snapshotJenis = (Store.data.masterJenis || []).map(x => Object.assign({}, x));
       const idx = Store.data.sesiUjian.findIndex(x => x.ID_Sesi === item.ID_Sesi);
       if (idx > -1) Store.data.sesiUjian[idx] = Object.assign(Store.data.sesiUjian[idx], item);
       else Store.data.sesiUjian.unshift(item);
+      // Sinkronisasi lokal keterikatan jenis<->sesi (cermin logika server).
+      const sesiIdBaru = String(item.ID_Sesi).trim().toUpperCase();
+      (Store.data.masterJenis || []).forEach(j => {
+        const daftar = parseDaftarSesiJenis(j.ID_Sesi);
+        if (!daftar.length) return;
+        const dipilih = idJenisTerpilih.indexOf(String(j.ID_Jenis).toUpperCase()) > -1;
+        const terikat = daftar.indexOf(sesiIdBaru) > -1;
+        if (dipilih && !terikat) j.ID_Sesi = daftar.concat([sesiIdBaru]).join(',');
+        else if (!dipilih && terikat) j.ID_Sesi = daftar.filter(id => id !== sesiIdBaru).join(',');
+      });
       Store.persistData();
       closeModal();
       renderSesiToken();
+      const res = await api('simpanSesiUjian', item);
+      if (res && res.success === false) {
+        Store.data.sesiUjian = snapshotSesi;
+        Store.data.masterJenis = snapshotJenis;
+        Store.persistData();
+        renderSesiToken();
+        toast(res.message || 'Gagal menyimpan sesi ujian.', 'error');
+        return;
+      }
       toast('Konfigurasi sesi ujian disimpan!', 'success');
-      await api('simpanSesiUjian', item);
     });
   }
 
