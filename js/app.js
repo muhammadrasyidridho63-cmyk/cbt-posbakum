@@ -2196,7 +2196,7 @@
     el.querySelectorAll('[data-del-soal]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-del-soal');
-        if (!confirm(`Hapus butir soal ${id} dari Bank Soal?`)) return;
+        if (!(await konfirmasiModal('Hapus Soal', `Hapus butir soal ${id} dari Bank Soal?`, 'Ya, Hapus'))) return;
         db.bankSoal = db.bankSoal.filter(x => x.ID_Soal !== id);
         Store.persistData();
         updateNavBadges();
@@ -2900,7 +2900,7 @@
     el.querySelectorAll('[data-del-jns]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const id = String(btn.getAttribute('data-del-jns') || '');
-        if (!confirm(`Hapus jenis soal ${id}?`)) return;
+        if (!(await konfirmasiModal('Hapus Jenis Soal', `Hapus jenis soal ${id}?`, 'Ya, Hapus'))) return;
         Store.data.masterJenis = Store.data.masterJenis.filter(x => String(x.ID_Jenis) !== id);
         if (editJenisTarget && String(editJenisTarget.ID_Jenis) === id) editJenisTarget = null;
         Store.persistData();
@@ -3469,7 +3469,7 @@
       btn.addEventListener('click', async () => {
         const id = String(btn.getAttribute('data-del-user') || '');
         const target = (Store.data.penggunaInternal || []).find(x => String(x.ID_User) === id);
-        if (!confirm(`Hapus akun ${target ? target.Nama_Lengkap + ' (' + target.Email + ')' : id}?`)) return;
+        if (!(await konfirmasiModal('Hapus Akun', `Hapus akun ${target ? target.Nama_Lengkap + ' (' + target.Email + ')' : id}?`, 'Ya, Hapus'))) return;
 
         const res = await api('hapusPenggunaInternal', { ID_User: id });
         if (!res || !res.success) {
@@ -3626,7 +3626,7 @@
         const id = String(btn.getAttribute('data-reset-sesi') || '');
         const s = Store.data.sesiUjian.find(x => String(x.ID_Sesi) === id);
         if (!s) return;
-        if (!confirm(`Reset sesi "${s.Nama_Seleksi}" (${id})?\n\n• Status sesi dikembalikan ke Draft agar siap diedit.\n• Status pengerjaan peserta & hasil jawaban pada sesi ini akan dibersihkan.`)) return;
+        if (!(await konfirmasiModal('Reset Sesi', `Reset sesi "${s.Nama_Seleksi}" (${id})?\n\n• Status sesi dikembalikan ke Draft agar siap diedit.\n• Status pengerjaan peserta & hasil jawaban pada sesi ini akan dibersihkan.`, 'Ya, Reset'))) return;
 
         s.Status_Sesi = 'Draft';
         s.Waktu_Selesai = '';
@@ -3652,7 +3652,7 @@
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-del-sesi');
         const s = Store.data.sesiUjian.find(x => x.ID_Sesi === id);
-        if (!confirm(`Hapus sesi ujian "${s ? s.Nama_Seleksi : id}" (${id})?`)) return;
+        if (!(await konfirmasiModal('Hapus Sesi Ujian', `Hapus sesi ujian "${s ? s.Nama_Seleksi : id}" (${id})?`, 'Ya, Hapus'))) return;
 
         Store.data.sesiUjian = (Store.data.sesiUjian || []).filter(x => x.ID_Sesi !== id);
         Store.persistData();
@@ -4487,12 +4487,12 @@
     });
 
     // v2.7.8: Buka Beku dari Data Peserta (peserta beku). Pola konfirmasi
-    // sama seperti Bekukan/Reset Ujian (confirm() bawaan browser).
+    // sama seperti Bekukan/Reset Ujian (v2.7.9: modal konfirmasi aplikasi).
     el.querySelectorAll('[data-unfreeze-pst]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-unfreeze-pst');
         const p = Store.data.peserta.find(x => x.ID_Peserta === id);
-        if (!p || !confirm(`Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`)) return;
+        if (!p || !(await konfirmasiModal('Buka Beku', `Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`, 'Ya, Buka Beku'))) return;
         p.Status_Ujian = 'Belum Mulai';
         p.Waktu_Mulai = '';
         p.Waktu_Selesai = '';
@@ -4514,7 +4514,7 @@
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-reset-st');
         const p = Store.data.peserta.find(x => x.ID_Peserta === id);
-        if (!p || !confirm(`Reset status pengerjaan ${p.Nama_Lengkap} menjadi Belum Mulai?`)) return;
+        if (!p || !(await konfirmasiModal('Reset Ujian', `Reset status pengerjaan ${p.Nama_Lengkap} menjadi Belum Mulai?`, 'Ya, Reset'))) return;
         p.Status_Ujian = 'Belum Mulai';
         p.Waktu_Mulai = '';
         p.Waktu_Selesai = '';
@@ -4529,7 +4529,7 @@
     el.querySelectorAll('[data-del-pst]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-del-pst');
-        if (!confirm('Hapus peserta ini?')) return;
+        if (!(await konfirmasiModal('Hapus Peserta', 'Hapus peserta ini?', 'Ya, Hapus'))) return;
         Store.data.peserta = Store.data.peserta.filter(x => x.ID_Peserta !== id);
         Store.persistData();
         renderPesertaLpbh();
@@ -4792,7 +4792,7 @@
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-freeze-pst');
         const p = Store.data.peserta.find(x => x.ID_Peserta === id);
-        if (!p || !confirm(`Bekukan sesi ujian ${p.Nama_Lengkap} karena pelanggaran integritas?`)) return;
+        if (!p || !(await konfirmasiModal('Bekukan Peserta', `Bekukan sesi ujian ${p.Nama_Lengkap} karena pelanggaran integritas?`, 'Ya, Bekukan'))) return;
         p.Status_Ujian = 'Dibekukan';
         Store.persistData();
         renderMonitorLive();
@@ -4802,8 +4802,8 @@
     });
 
     // v2.7.8: Buka Beku — kebalikan Bekukan. Konfirmasi memakai pola yang
-    // sama (confirm() bawaan browser, seperti Bekukan/Reset Ujian): klik OK
-    // harus manual di browser karena otomasi membatalkan dialog bawaan.
+    // sama (v2.7.9: modal konfirmasi aplikasi, seperti Bekukan/Reset Ujian): klik OK
+    // tombol DOM sungguhan, bukan dialog bawaan yang ter-suppress otomasi.
     // Buka beku TIDAK menghapus jawaban/draf: peserta login lagi dengan
     // PIN/token yang sama, jawaban tersimpan dipulihkan, jam dimulai lagi
     // dari awal. Bila server menolak, tampilkan galat dan sinkronkan ulang
@@ -4812,7 +4812,7 @@
       btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-unfreeze-pst');
         const p = Store.data.peserta.find(x => x.ID_Peserta === id);
-        if (!p || !confirm(`Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`)) return;
+        if (!p || !(await konfirmasiModal('Buka Beku', `Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`, 'Ya, Buka Beku'))) return;
         p.Status_Ujian = 'Belum Mulai';
         p.Waktu_Mulai = '';
         p.Waktu_Selesai = '';
@@ -5597,7 +5597,7 @@
       });
       document.getElementById('btn-migrasi-exec').addEventListener('click', async () => {
         const val = inp.value.trim() || (isLiveMode() ? '' : 'SIMULASI-SPREADSHEET-LAMA');
-        if (!confirm('Jalankan eksekusi Upsert & Delta-Sync sekarang? Spreadsheet lama tidak akan disentuh.')) return;
+        if (!(await konfirmasiModal('Eksekusi Migrasi', 'Jalankan eksekusi Upsert & Delta-Sync sekarang? Spreadsheet lama tidak akan disentuh.', 'Ya, Jalankan'))) return;
         const res = await api('migrasiEksekusi', { sourceIdOrUrl: val });
         if (!res.success) { toast(res.message, 'error'); return; }
         Store.migrasiReport = res;
@@ -6052,9 +6052,9 @@
         updateWords();
         saveCbtDraftOptimistic();
       });
-      document.getElementById('btn-insert-kerangka').addEventListener('click', () => {
+      document.getElementById('btn-insert-kerangka').addEventListener('click', async () => {
         if (st.timeExpiredLocked) { toast('Waktu pengerjaan telah habis. Silakan klik "Selesai & Kumpulkan".', 'warning'); return; }
-        if (essayInp.value.trim() && !confirm('Tambahkan kerangka Surat Gugatan di akhir teks Anda saat ini?')) return;
+        if (essayInp.value.trim() && !(await konfirmasiModal('Tambahkan Kerangka', 'Tambahkan kerangka Surat Gugatan di akhir teks Anda saat ini?', 'Ya, Tambahkan'))) return;
         const tpl = [
           'SURAT GUGATAN TATA USAHA NEGARA',
           'Kepada Yth. Ketua Pengadilan Tata Usaha Negara',
@@ -6132,7 +6132,7 @@
           ? String(st.jawabanKasus[item.ID_Soal] || '').trim().length > 0
           : !!st.jawabanPg[item.ID_Soal]
       ).length;
-      const ok = confirm(`Konfirmasi Pengumpulan Akhir:\n\n• Soal Terjawab: ${answered} dari ${st.soal.length}\n• Ditandai Ragu-Ragu: ${Object.values(st.ragu).filter(Boolean).length}\n\nSetelah dikumpulkan, jawaban tidak dapat diubah kembali. Lanjutkan?`);
+      const ok = await konfirmasiModal('Konfirmasi Pengumpulan Akhir', `• Soal Terjawab: ${answered} dari ${st.soal.length}\n• Ditandai Ragu-Ragu: ${Object.values(st.ragu).filter(Boolean).length}\n\nSetelah dikumpulkan, jawaban tidak dapat diubah kembali. Lanjutkan?`, 'Ya, Kumpulkan');
       if (!ok) return;
     }
 
@@ -6356,6 +6356,57 @@
     const root = document.getElementById('modal-root');
     root.className = 'hidden';
     root.innerHTML = '';
+  }
+
+  // v2.7.9: Modal konfirmasi di dalam aplikasi, pengganti dialog bawaan
+  // browser. Dialog bawaan terbukti tidak muncul/terbatalkan otomatis di
+  // jendela browser yang dikendalikan otomasi (uji final 2026-12-11: klik
+  // "Selesai & Kumpulkan" tidak memunculkan apa pun dan tidak sampai ke
+  // server), sehingga seluruh konfirmasi memakai tombol DOM sungguhan.
+  // Mengembalikan Promise<boolean>: OK/Enter = true; Batal, tombol ✕,
+  // Escape, dan klik backdrop = false. Judul/isi/label di-escape; baris
+  // baru pada isi dipertahankan (white-space:pre-line).
+  let _konfirmasiAktif = false;
+  function konfirmasiModal(judul, isi, labelOk, labelBatal) {
+    if (_konfirmasiAktif) return Promise.resolve(false);
+    _konfirmasiAktif = true;
+    return new Promise(resolve => {
+      const root = document.getElementById('modal-root');
+      root.className = 'modal-overlay';
+      root.innerHTML = `
+        <div class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="modal-konfirmasi-judul" style="max-width:460px;">
+          <div class="flex items-center justify-between mb-3">
+            <h2 id="modal-konfirmasi-judul" class="text-lg font-bold text-navy">${esc(judul || 'Konfirmasi')}</h2>
+            <button type="button" id="btn-modal-tutup" class="btn btn-sm btn-soft" aria-label="Tutup">✕</button>
+          </div>
+          <p id="modal-konfirmasi-isi" class="text-sm mb-4" style="line-height:1.65; white-space:pre-line;">${esc(isi || '')}</p>
+          <div class="flex justify-between gap-2">
+            <button type="button" id="btn-modal-batal" class="btn btn-secondary">${esc(labelBatal || 'Batal')}</button>
+            <button type="button" id="btn-modal-ok" class="btn btn-primary">${esc(labelOk || 'OK')}</button>
+          </div>
+        </div>`;
+      let selesai = false;
+      const tutup = hasil => {
+        if (selesai) return;
+        selesai = true;
+        _konfirmasiAktif = false;
+        document.removeEventListener('keydown', padaTombol, true);
+        root.removeEventListener('click', padaBackdrop);
+        closeModal();
+        resolve(!!hasil);
+      };
+      const padaBackdrop = e => { if (e.target === root) tutup(false); };
+      const padaTombol = e => {
+        if (e.key === 'Escape') { e.preventDefault(); tutup(false); }
+        else if (e.key === 'Enter') { e.preventDefault(); tutup(true); }
+      };
+      root.addEventListener('click', padaBackdrop);
+      document.addEventListener('keydown', padaTombol, true);
+      document.getElementById('btn-modal-ok').addEventListener('click', () => tutup(true));
+      document.getElementById('btn-modal-batal').addEventListener('click', () => tutup(false));
+      document.getElementById('btn-modal-tutup').addEventListener('click', () => tutup(false));
+      document.getElementById('btn-modal-ok').focus();
+    });
   }
 
   function triggerDownload(content, filename, mime) {
@@ -6713,7 +6764,7 @@
 
     // Sensor Anti-Cheat Pindah Tab Khusus Peserta Aktif CBT
     // Menggunakan visibilitychange (bukan window.blur) agar tidak false-positive
-    // saat peserta menjawab soal, membuka confirm(), atau klik elemen di layar yang sama.
+    // saat peserta menjawab soal, membuka modal konfirmasi, atau klik elemen di layar yang sama.
     let lastViolationTs = 0;
     let hiddenVerifyTimer = null;
     const handleVisibilityViolation = () => {
