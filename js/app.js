@@ -1046,6 +1046,7 @@
       case 'laporPindahTab':
       case 'kumpulkanUjian':
       case 'bekukanPesertaUjian':
+      case 'bukaBekuPesertaUjian': // v2.7.8: simulator — buka beku dianggap berhasil
       case 'siarkanPengumuman':
       case 'simpanKoreksiKasus':
       case 'arsipkanBeritaAcara':
@@ -4430,6 +4431,7 @@
                     </td>
                     <td class="text-right">
                       <div class="flex justify-end gap-1">
+                        ${p.Status_Ujian === 'Dibekukan' ? `<button type="button" class="btn btn-sm btn-success" data-unfreeze-pst="${esc(p.ID_Peserta)}" title="Buka bekukan peserta — jawaban tersimpan tidak dihapus">Buka Beku</button>` : ''}
                         <button type="button" class="btn btn-sm btn-gold" data-reset-pin="${esc(p.ID_Peserta)}">Reset PIN</button>
                         <button type="button" class="btn btn-sm btn-secondary" data-reset-st="${esc(p.ID_Peserta)}" title="Reset status ujian">Reset Ujian</button>
                         <button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-del-pst="${esc(p.ID_Peserta)}">✕</button>
@@ -4481,6 +4483,30 @@
         }
         Store.persistData();
         showCredentialModal(p, res.pinSekaliTampil);
+      });
+    });
+
+    // v2.7.8: Buka Beku dari Data Peserta (peserta beku). Pola konfirmasi
+    // sama seperti Bekukan/Reset Ujian (confirm() bawaan browser).
+    el.querySelectorAll('[data-unfreeze-pst]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-unfreeze-pst');
+        const p = Store.data.peserta.find(x => x.ID_Peserta === id);
+        if (!p || !confirm(`Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`)) return;
+        p.Status_Ujian = 'Belum Mulai';
+        p.Waktu_Mulai = '';
+        p.Waktu_Selesai = '';
+        p.Jumlah_Pindah_Tab = 0;
+        Store.persistData();
+        renderPesertaLpbh();
+        const res = await api('bukaBekuPesertaUjian', { ID_Peserta: id });
+        if (res && res.success) {
+          toast(`Beku sesi ujian ${p.Nama_Lengkap} telah dibuka. Peserta bisa login lagi.`, 'success');
+        } else {
+          toast(res && res.message ? res.message : 'Gagal membuka beku di server. Status peserta belum berubah.', 'error');
+          await pollMonitorData(); // sinkronkan ulang status peserta dari server
+          renderPesertaLpbh();
+        }
       });
     });
 
@@ -4736,9 +4762,11 @@
                         </span>
                       </td>
                       <td class="text-right">
-                        ${p.Status_Ujian !== 'Dibekukan' && p.Status_Ujian !== 'Selesai' ? `
+                        ${p.Status_Ujian === 'Dibekukan' ? `
+                          <button type="button" class="btn btn-sm btn-success" data-unfreeze-pst="${esc(p.ID_Peserta)}">Buka Beku</button>
+                        ` : (p.Status_Ujian !== 'Selesai' ? `
                           <button type="button" class="btn btn-sm btn-soft" style="color:var(--danger-solid);" data-freeze-pst="${esc(p.ID_Peserta)}">Bekukan</button>
-                        ` : '<span class="text-xs text-muted">Terkunci</span>'}
+                        ` : '<span class="text-xs text-muted">Terkunci</span>')}
                       </td>
                     </tr>
                   `;
@@ -4770,6 +4798,34 @@
         renderMonitorLive();
         toast(`Sesi ujian ${p.Nama_Lengkap} telah dibekukan.`, 'warning');
         await api('bekukanPesertaUjian', { ID_Peserta: id, alasan: 'Pelanggaran batas pindah tab layar' });
+      });
+    });
+
+    // v2.7.8: Buka Beku — kebalikan Bekukan. Konfirmasi memakai pola yang
+    // sama (confirm() bawaan browser, seperti Bekukan/Reset Ujian): klik OK
+    // harus manual di browser karena otomasi membatalkan dialog bawaan.
+    // Buka beku TIDAK menghapus jawaban/draf: peserta login lagi dengan
+    // PIN/token yang sama, jawaban tersimpan dipulihkan, jam dimulai lagi
+    // dari awal. Bila server menolak, tampilkan galat dan sinkronkan ulang
+    // dari server agar status di layar tidak bohong.
+    el.querySelectorAll('[data-unfreeze-pst]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-unfreeze-pst');
+        const p = Store.data.peserta.find(x => x.ID_Peserta === id);
+        if (!p || !confirm(`Buka bekukan sesi ujian ${p.Nama_Lengkap}? Peserta bisa login lagi dengan PIN/token yang sama; jawaban yang sudah tersimpan tidak dihapus, waktu pengerjaan dimulai lagi dari awal.`)) return;
+        p.Status_Ujian = 'Belum Mulai';
+        p.Waktu_Mulai = '';
+        p.Waktu_Selesai = '';
+        p.Jumlah_Pindah_Tab = 0;
+        Store.persistData();
+        renderMonitorLive();
+        const res = await api('bukaBekuPesertaUjian', { ID_Peserta: id });
+        if (res && res.success) {
+          toast(`Beku sesi ujian ${p.Nama_Lengkap} telah dibuka. Peserta bisa login lagi.`, 'success');
+        } else {
+          toast(res && res.message ? res.message : 'Gagal membuka beku di server. Status peserta belum berubah.', 'error');
+          pollMonitorData();
+        }
       });
     });
   }
